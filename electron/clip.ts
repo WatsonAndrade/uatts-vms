@@ -92,12 +92,12 @@ export async function saveClip(
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
   const pick = await dialog.showSaveDialog(window, {
     title: 'Salvar trecho',
-    defaultPath: path.join(app.getPath('videos'), `ucam-${stamp}.mp4`),
+    defaultPath: path.join(app.getPath('videos'), `uatts-vms-${stamp}.mp4`),
     filters: [{ name: 'Vídeo MP4', extensions: ['mp4'] }],
   })
   if (pick.canceled || !pick.filePath) return null
 
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ucam-clip-'))
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uatts-vms-clip-'))
   try {
     const files = segments.map((data, i) => {
       const file = path.join(dir, `seg${String(i).padStart(3, '0')}.webm`)

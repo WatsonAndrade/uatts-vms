@@ -181,7 +181,7 @@ export default function App() {
       <SharpenFilters />
       {sidebarOpen && (
       <aside>
-        <h1><span className="logo" />uCam</h1>
+        <h1><span className="logo" />Uatts VMS</h1>
         <h2>Rede</h2>
 
         <select value={adapter} onChange={(e) => setAdapter(e.target.value)}>

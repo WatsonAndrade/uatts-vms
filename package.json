@@ -1,6 +1,6 @@
 {
-  "name": "ucam",
-  "productName": "uCam",
+  "name": "uatts-vms",
+  "productName": "Uatts VMS",
   "version": "0.1.0",
   "private": true,
   "description": "Visualizador de câmeras IP (ONVIF e iCSee) com histórico, alarme e PTZ",

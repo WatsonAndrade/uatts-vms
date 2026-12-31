@@ -182,7 +182,7 @@ function registerIpc(): void {
   ipcMain.handle('capture:save', (_e, name: unknown, dataUrl: unknown) => saveCapture(name, dataUrl))
 }
 
-// Nome antigo do app: mudar a pasta perderia os players salvos.
+// Fixa: sem isto a pasta seguiria o nome do app e os players salvos se perderiam.
 app.setPath('userData', path.join(app.getPath('appData'), 'UattsVMS'))
 
 app.whenReady().then(() => {

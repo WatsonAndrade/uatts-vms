@@ -251,7 +251,7 @@ export function CameraTile({
     ctx?.drawImage(video, 0, 0)
     const link = document.createElement('a')
     link.href = canvas.toDataURL('image/png')
-    link.download = `ucam-${new Date().toISOString().replace(/[:.]/g, '-')}.png`
+    link.download = `uatts-vms-${new Date().toISOString().replace(/[:.]/g, '-')}.png`
     link.click()
   }
 

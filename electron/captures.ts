@@ -6,7 +6,7 @@ const MAX_BYTES = 8 * 1024 * 1024
 const NAME_RE = /^[A-Za-z0-9._-]{1,120}\.png$/
 
 function folder(): string {
-  const dir = path.join(app.getPath('pictures'), 'uCam')
+  const dir = path.join(app.getPath('pictures'), 'Uatts VMS')
   fs.mkdirSync(dir, { recursive: true })
   return dir
 }
