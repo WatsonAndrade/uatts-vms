@@ -1,0 +1,30 @@
+appId: com.uatts.vms
+productName: Uatts VMS
+directories:
+  output: release
+files:
+  - dist
+  - dist-electron
+extraResources:
+  - from: bin
+    to: bin
+    filter: ['go2rtc.exe', 'ffmpeg.exe']
+  - from: build
+    to: licencas
+    filter: ['*.txt']
+  - LICENSE
+win:
+  target: nsis
+  artifactName: Uatts-VMS-${version}-instalador.${ext}
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  installerLanguages: [pt_BR]
+  language: '1046'
+  # As câmeras salvas continuam ao atualizar ou desinstalar.
+  deleteAppDataOnUninstall: false
+publish:
+  provider: github
+  owner: WatsonAndrade
+  repo: uatts-vms
