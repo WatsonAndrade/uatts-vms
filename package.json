@@ -1,7 +1,7 @@
 {
   "name": "uatts-vms",
   "productName": "Uatts VMS",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "license": "MIT",
   "description": "Visualizador de câmeras IP (ONVIF e iCSee) com histórico, alarme e PTZ",
