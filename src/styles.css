@@ -147,7 +147,8 @@ input[type='checkbox']:checked::before { transform: translateX(12px); }
 .slider:disabled { opacity: 0.4; cursor: default; }
 
 /* Barra do topo: também é a barra de título da janela. */
-.app { display: grid; grid-template-rows: 48px minmax(0, 1fr); height: 100vh; }
+/* A coluna com mínimo 0 impede que a faixa de eventos alargue a página além da janela. */
+.app { display: grid; grid-template: 48px minmax(0, 1fr) / minmax(0, 1fr); height: 100vh; }
 
 .topbar {
   display: flex;
