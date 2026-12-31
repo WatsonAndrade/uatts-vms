@@ -123,6 +123,7 @@ export interface VmsBridge {
   recordHistory(id: string, token: string): Promise<void>
   pauseHistory(id: string): Promise<void>
   forgetHistory(id: string): Promise<void>
+  holdHistory(id: string, isHeld: boolean): Promise<void>
   /** Devolve o trecho em MP4, ou null se ele já saiu do histórico. */
   historySegment(id: string, segment: number): Promise<Uint8Array<ArrayBuffer> | null>
   onHistory(callback: (id: string, state: HistoryState) => void): () => void

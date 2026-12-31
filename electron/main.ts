@@ -353,6 +353,9 @@ function registerIpc(): void {
   )
   ipcMain.handle('history:pause', (_e, id: string) => pauseHistory(String(id)))
   ipcMain.handle('history:forget', (_e, id: string) => forgetHistory(String(id)))
+  ipcMain.handle('history:hold', (_e, id: string, isHeld: boolean) =>
+    recordings.get(String(id))?.history.hold(isHeld === true),
+  )
   ipcMain.handle('history:segment', (_e, id: string, segment: number) =>
     recordings.get(String(id))?.history.read(Number(segment)) ?? null,
   )

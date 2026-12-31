@@ -83,7 +83,7 @@ export function DvrBar({
       <span className="dvr-time">{!live && formatBehind(total - position)}</span>
       <button
         className="dvr-btn"
-        title="Salvar o histórico (até 5 min) em arquivo MP4"
+        title="Salvar o histórico em arquivo MP4"
         disabled={saving || total < 1}
         onClick={onSave}
       >

@@ -16,6 +16,11 @@ export function segmentAt(segments: HistorySegment[], position: number): { id: n
   return null
 }
 
+/** Os ids só crescem; entre um e outro pode haver trechos já apagados. */
+export function nextSegment(segments: HistorySegment[], id: number): HistorySegment | undefined {
+  return segments.find((s) => s.id > id)
+}
+
 export function positionOf(segments: HistorySegment[], id: number | null, offset: number): number {
   const index = segments.findIndex((s) => s.id === id)
   return index < 0 ? 0 : totalSeconds(segments.slice(0, index)) + offset

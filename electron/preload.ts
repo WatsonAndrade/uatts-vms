@@ -33,6 +33,7 @@ const api = {
   recordHistory: (id: string, token: string) => ipcRenderer.invoke('history:record', id, token),
   pauseHistory: (id: string) => ipcRenderer.invoke('history:pause', id),
   forgetHistory: (id: string) => ipcRenderer.invoke('history:forget', id),
+  holdHistory: (id: string, isHeld: boolean) => ipcRenderer.invoke('history:hold', id, isHeld),
   historySegment: (id: string, segment: number) => ipcRenderer.invoke('history:segment', id, segment),
   onHistory: (callback: (id: string, state: unknown) => void) => {
     const handler = (_e: unknown, id: string, state: unknown) => callback(id, state)

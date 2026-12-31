@@ -2,7 +2,7 @@ import { type Fragment, type Header, buildMp4, createReader } from './fmp4'
 
 const SEGMENT_SECONDS = 5
 const HISTORY_SECONDS = 5 * 60
-// Só câmera acima de 5 Mbps chega aqui antes dos 5 minutos.
+// Só câmera acima de 5 Mbps chega aqui antes dos 5 minutos, ou quem deixa o histórico pausado.
 const MAX_BYTES = 200 * 1024 * 1024
 const MAX_GAP_SECONDS = 2
 const RETRY_MS = 2000
@@ -37,6 +37,7 @@ export function createHistory(onChange: (state: HistoryState) => void, now: () =
   let nextId = 0
   let take = 0
   let hasAudio = false
+  let isHeld = false
 
   const publish = () =>
     onChange({ segments: segments.map(({ id, startedAt, seconds }) => ({ id, startedAt, seconds })), hasAudio })
@@ -45,7 +46,8 @@ export function createHistory(onChange: (state: HistoryState) => void, now: () =
     let seconds = segments.reduce((sum, s) => sum + s.seconds, 0)
     let bytes = segments.reduce((sum, s) => sum + s.bytes, 0)
     let removed = 0
-    while (removed < segments.length - 1 && (seconds - segments[removed].seconds >= HISTORY_SECONDS || bytes > MAX_BYTES)) {
+    const isTooLong = () => !isHeld && seconds - segments[removed].seconds >= HISTORY_SECONDS
+    while (removed < segments.length - 1 && (isTooLong() || bytes > MAX_BYTES)) {
       seconds -= segments[removed].seconds
       bytes -= segments[removed].bytes
       removed++
@@ -105,6 +107,12 @@ export function createHistory(onChange: (state: HistoryState) => void, now: () =
       )
     },
     end: closeSegment,
+    /** Enquanto alguém assiste, só o limite de memória apaga trechos. */
+    hold(value: boolean): void {
+      isHeld = value
+      trim()
+      publish()
+    },
     read(id: number): Buffer | null {
       const segment = segments.find((s) => s.id === id)
       return segment ? buildMp4(segment.header, segment.fragments) : null

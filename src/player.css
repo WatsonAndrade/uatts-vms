@@ -170,7 +170,8 @@
 .video { position: absolute; inset: 0; background: #000; overflow: hidden; }
 .video video { width: 100%; height: 100%; object-fit: contain; }
 .video-status { position: absolute; inset: 0; display: grid; place-content: center; margin: 0; color: var(--muted); text-align: center; }
-.dvr-video { position: absolute; inset: 0; background: #000; }
+.dvr-video { position: absolute; inset: 0; background: #000; visibility: hidden; }
+.dvr-video.is-front { visibility: visible; }
 
 .follow-status, .face-toast, .zoom-reset {
   position: absolute;

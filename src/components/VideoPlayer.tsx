@@ -3,9 +3,10 @@ import { useLiveStream } from '../hooks/useLiveStream'
 import { useFollowPerson } from '../hooks/useFollowPerson'
 import { useMotionCapture } from '../hooks/useMotionCapture'
 import { useHistory } from '../hooks/useHistory'
+import { usePlayback } from '../hooks/usePlayback'
 import type { FollowSettings, FollowStatus } from '../follow'
 import { api } from '../services/api'
-import { positionAt, positionOf, segmentAt, totalSeconds } from '../timeline'
+import { positionAt, positionOf, totalSeconds } from '../timeline'
 import { DvrBar } from './DvrBar'
 import { ZoomView } from './ZoomView'
 
@@ -47,84 +48,18 @@ export function VideoPlayer({
   filter,
 }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null)
-  const playbackRef = useRef<HTMLVideoElement>(null)
   const { stream, status } = useLiveStream(cameraId, profileToken, loginCount, renewSession)
 
   const { segments, hasAudio } = useHistory(cameraId, profileToken, stream !== null)
   const total = totalSeconds(segments)
   const [muted, setMuted] = useState(true)
-  const [currentId, setCurrentId] = useState<number | null>(null) // null = ao vivo
-  const [time, setTime] = useState(0)
-  const [paused, setPaused] = useState(false)
-  const seekTime = useRef(0)
-  // Enquanto o trecho novo não chega, o anterior continua tocando e avisando.
-  const loadedId = useRef<number | null>(null)
-  const pausedRef = useRef(paused)
-  pausedRef.current = paused
+  const playback = usePlayback(cameraId, segments)
 
   useEffect(() => {
     if (videoRef.current && stream) videoRef.current.srcObject = stream
     onLive?.(stream !== null)
     return () => onLive?.(false)
   }, [stream, onLive])
-
-  const goLive = () => {
-    setCurrentId(null)
-    setPaused(false)
-  }
-
-  useEffect(() => {
-    const video = playbackRef.current
-    if (currentId === null || !video) return
-    setTime(seekTime.current)
-    let isCancelled = false
-    let url = ''
-    const load = async () => {
-      const mp4 = await api.historySegment(cameraId, currentId)
-      if (isCancelled) return
-      if (!mp4) return goLive() // já foi apagado do histórico
-      url = URL.createObjectURL(new Blob([mp4], { type: 'video/mp4' }))
-      video.src = url
-      loadedId.current = currentId
-      video.onloadedmetadata = () => {
-        video.currentTime = seekTime.current
-        if (!pausedRef.current) void video.play().catch(() => undefined)
-      }
-    }
-    void load()
-    return () => {
-      isCancelled = true
-      URL.revokeObjectURL(url)
-    }
-  }, [currentId])
-
-  const seek = (value: number) => {
-    if (currentId === null && value >= total - 0.5) return // ainda ao vivo
-    const target = segmentAt(segments, value)
-    if (!target) return
-    seekTime.current = target.offset
-    if (currentId === target.id && playbackRef.current) {
-      playbackRef.current.currentTime = seekTime.current
-    } else {
-      setCurrentId(target.id)
-    }
-  }
-
-  const togglePause = () => {
-    const video = playbackRef.current
-    if (!video) return
-    if (paused) void video.play().catch(() => undefined)
-    else video.pause()
-    setPaused(!paused)
-  }
-
-  const onEnded = () => {
-    if (loadedId.current !== currentId) return
-    const next = segments.find((s) => s.id === (currentId ?? -1) + 1)
-    if (!next) return goLive()
-    seekTime.current = 0
-    setCurrentId(next.id)
-  }
 
   const [saveMessage, setSaveMessage] = useState('')
   const [saving, setSaving] = useState(false)
@@ -161,23 +96,25 @@ export function VideoPlayer({
     return () => onMotion?.(false)
   }, [motionActive, onMotion])
 
-  const position = positionOf(segments, currentId, time)
+  const position = positionOf(segments, playback.currentId, playback.time)
   const markers = motionMarkers.flatMap((t) => positionAt(segments, t) ?? [])
 
   return (
     <div className="video">
       <ZoomView filter={filter}>
         <video ref={videoRef} autoPlay muted={muted} playsInline />
-        {currentId !== null && (
+        {[0, 1].map((index) => (
           <video
-            ref={playbackRef}
-            className="dvr-video"
-            muted={muted}
+            key={index}
+            ref={playback.attachPlayer(index)}
+            className={`dvr-video${playback.currentId !== null && playback.front === index ? ' is-front' : ''}`}
+            muted={muted || playback.front !== index}
             playsInline
-            onTimeUpdate={(e) => loadedId.current === currentId && setTime(e.currentTarget.currentTime)}
-            onEnded={onEnded}
+            preload="auto"
+            onTimeUpdate={() => playback.onTimeUpdate(index)}
+            onEnded={() => playback.onEnded(index)}
           />
-        )}
+        ))}
       </ZoomView>
       {status && <p className="video-status">{status}</p>}
       {followStatus && <span className={`follow-status is-${followStatus}`}>{FOLLOW_LABELS[followStatus]}</span>}
@@ -186,11 +123,11 @@ export function VideoPlayer({
         <DvrBar
           total={total}
           position={position}
-          live={currentId === null}
-          paused={paused}
-          onSeek={seek}
-          onTogglePause={togglePause}
-          onGoLive={goLive}
+          live={playback.currentId === null}
+          paused={playback.paused}
+          onSeek={playback.seek}
+          onTogglePause={playback.togglePause}
+          onGoLive={playback.goLive}
           hasAudio={hasAudio}
           muted={muted}
           onToggleMute={() => setMuted((m) => !m)}

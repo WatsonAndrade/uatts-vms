@@ -52,6 +52,7 @@ export const api = {
   recordHistory: (id: string, token: string): Promise<void> => window.vms.recordHistory(id, token),
   pauseHistory: (id: string): Promise<void> => window.vms.pauseHistory(id),
   forgetHistory: (id: string): Promise<void> => window.vms.forgetHistory(id),
+  holdHistory: (id: string, isHeld: boolean): Promise<void> => window.vms.holdHistory(id, isHeld),
   historySegment: (id: string, segment: number): Promise<Uint8Array<ArrayBuffer> | null> =>
     window.vms.historySegment(id, segment),
   onHistory: (callback: (id: string, state: HistoryState) => void): (() => void) => window.vms.onHistory(callback),

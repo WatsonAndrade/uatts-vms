@@ -74,6 +74,29 @@ test('guarda 5 minutos e apaga o mais antigo', () => {
   assert.equal(recorder.read(0), null)
 })
 
+test('não apaga nada enquanto alguém assiste, e volta aos 5 minutos depois', () => {
+  const { recorder, last } = setup()
+  const total = () => last().segments.reduce((sum, s) => sum + s.seconds, 0)
+  const write = recorder.begin()
+  write(Buffer.concat([header(), ...footage(0, 300)]))
+  recorder.hold(true)
+  write(Buffer.concat(footage(300, 400)))
+  assert.ok(total() > 380, `${total()} s`)
+  assert.notEqual(recorder.read(0), null)
+  recorder.hold(false)
+  assert.ok(total() >= 300 && total() < 306, `${total()} s`)
+  assert.equal(recorder.read(0), null)
+})
+
+test('pausar por muito tempo não enche a memória', () => {
+  const { recorder, last } = setup()
+  recorder.hold(true)
+  const write = recorder.begin()
+  write(header())
+  for (const frame of footage(0, 80, { bytes: 2 * 1024 * 1024 })) write(frame)
+  assert.ok(last().segments.reduce((sum, s) => sum + s.seconds, 0) <= 50)
+})
+
 test('vídeo pesado encurta o histórico em vez de encher a memória', () => {
   const { recorder, last } = setup()
   const write = recorder.begin()

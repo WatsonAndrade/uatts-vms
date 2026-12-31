@@ -28,7 +28,7 @@ const SAMPLE_H = 22
 const SAMPLE_INTERVAL_MS = 700
 const MOTION_THRESHOLD = 14 // diferença média de luma (0-255)
 const CALM_SAMPLES_TO_CLEAR = 3 // amostras paradas seguidas
-const MARKER_WINDOW_MS = 5 * 60 * 1000 // mesma janela do histórico
+const MARKER_WINDOW_MS = 30 * 60 * 1000 // o histórico passa dos 5 minutos enquanto alguém assiste
 
 interface MotionCaptureState {
   motionActive: boolean
