@@ -6,6 +6,9 @@ export const SCENE_HEIGHT = 36
 const MAX_SHIFT_X = SCENE_WIDTH / 2
 const MAX_SHIFT_Y = SCENE_HEIGHT / 2
 const MIN_LIKENESS = 0.6
+// Calibrado em câmeras reais: pega uma pessoa longe e ignora o ruído e o relógio da imagem.
+const CHANGED_CELL = 24 // de 765, a soma das três cores
+const MIN_CHANGED_CELLS = 2
 
 /** Miniatura em tons de cinza do que a câmera mostra. */
 export type Scene = Float32Array
@@ -22,6 +25,13 @@ export function captureScene(video: HTMLVideoElement): Scene {
   context.imageSmoothingQuality = 'high'
   context.drawImage(video, 0, 0, SCENE_WIDTH, SCENE_HEIGHT)
   return sceneFrom(context.getImageData(0, 0, SCENE_WIDTH, SCENE_HEIGHT).data)
+}
+
+/** Algo entrou, saiu ou andou. Luz que muda a imagem toda por igual não conta. */
+export function hasChanged(before: Scene, after: Scene): boolean {
+  const differences = after.map((value, i) => value - before[i])
+  const light = differences.slice().sort()[differences.length >> 1]
+  return differences.filter((d) => Math.abs(d - light) > CHANGED_CELL).length >= MIN_CHANGED_CELLS
 }
 
 /** Correlação da parte em comum quando a imagem anda (dx, dy): 1 é igual, 0 não tem relação. */

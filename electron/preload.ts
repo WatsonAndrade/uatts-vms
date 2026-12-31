@@ -30,7 +30,18 @@ const api = {
   cameraSettings: (id: string) => ipcRenderer.invoke('settings:read', id),
   changeCameraSetting: (id: string, key: string, value: string) =>
     ipcRenderer.invoke('settings:change', id, key, value),
-  saveClip: (buffers: ArrayBuffer[], audio: boolean) => ipcRenderer.invoke('clip:save', buffers, audio),
+  recordHistory: (id: string, token: string) => ipcRenderer.invoke('history:record', id, token),
+  pauseHistory: (id: string) => ipcRenderer.invoke('history:pause', id),
+  forgetHistory: (id: string) => ipcRenderer.invoke('history:forget', id),
+  historySegment: (id: string, segment: number) => ipcRenderer.invoke('history:segment', id, segment),
+  onHistory: (callback: (id: string, state: unknown) => void) => {
+    const handler = (_e: unknown, id: string, state: unknown) => callback(id, state)
+    ipcRenderer.on('history:state', handler)
+    return () => {
+      ipcRenderer.removeListener('history:state', handler)
+    }
+  },
+  saveClip: (id: string) => ipcRenderer.invoke('clip:save', id),
   saveCapture: (name: string, jpeg: ArrayBuffer) => ipcRenderer.invoke('capture:save', name, jpeg),
   openCapturesFolder: () => ipcRenderer.invoke('capture:openFolder'),
   onCameraAlarm: (callback: (id: string, state: unknown) => void) => {

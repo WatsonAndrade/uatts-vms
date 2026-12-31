@@ -61,6 +61,7 @@ As fotos não são apagadas automaticamente. Avise as pessoas que passam pelo lo
 - Em alguns modelos, ligar **Seguir quem passa** desliga a detecção de pessoa. O app avisa quando isso acontece.
 - Se a seta da esquerda vira a câmera para a direita, marque **Inverter esquerda e direita** em **⋮**. O **Seguir pessoa** descobre isso sozinho.
 - **Seguir pessoa** centraliza, mas não aproxima. Desligue **Seguir quem passa** na câmera para as duas funções não disputarem o movimento.
+- Câmera com mais de 5 Mbps guarda menos de 5 minutos de histórico, para não encher a memória.
 - O app para de vigiar quando o computador entra em suspensão.
 
 ## Desenvolvimento

@@ -3,74 +3,52 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-
-const MAX_SEGMENTS = 100
-const MAX_SEGMENT_BYTES = 50 * 1024 * 1024
-const SEGMENT_SECONDS = 5
+import { buildMp4 } from './fmp4'
+import type { Take } from './history'
 
 function ffmpegPath(): string {
   const base = app.isPackaged ? process.resourcesPath : app.getAppPath()
   return path.join(base, 'bin', 'ffmpeg.exe')
 }
 
-function validate(buffers: unknown): Buffer[] {
-  if (!Array.isArray(buffers) || buffers.length === 0 || buffers.length > MAX_SEGMENTS) {
-    throw new Error('Histórico vazio ou inválido')
-  }
-  return buffers.map((b) => {
-    if (!(b instanceof ArrayBuffer || ArrayBuffer.isView(b)) || b.byteLength > MAX_SEGMENT_BYTES) {
-      throw new Error('Segmento inválido')
-    }
-    return Buffer.from(b instanceof ArrayBuffer ? b : b.buffer, ArrayBuffer.isView(b) ? b.byteOffset : 0, b.byteLength)
-  })
+function secondsOf({ header, fragments }: Take): number {
+  const video = fragments.filter((f) => f.track === header.videoTrack)
+  const last = video[video.length - 1]
+  return (last.time + last.duration - video[0].time) / (header.timescales.get(header.videoTrack) ?? 1)
 }
 
-// O filtro concat (em vez do demuxer) respeita a duração real de cada segmento.
-function runFfmpeg(
-  files: string[],
-  output: string,
-  audio: boolean,
-  onProgress: (percent: number) => void,
-): Promise<void> {
-  const inputs = files.flatMap((f) => ['-i', f])
-  const labels = files.map((_, i) => (audio ? `[${i}:v][${i}:a]` : `[${i}:v]`)).join('')
-  const graph = `${labels}concat=n=${files.length}:v=1:a=${audio ? 1 : 0}${audio ? '[v][a]' : '[v]'}`
-  const audioArgs = audio ? ['-map', '[a]', '-c:a', 'aac', '-b:a', '96k'] : []
-  const args = [
-    '-y',
-    '-hide_banner',
-    '-loglevel',
-    'error',
-    ...inputs,
-    '-filter_complex',
-    graph,
-    '-map',
-    '[v]',
-    ...audioArgs,
-    '-c:v',
-    'libx264',
-    '-preset',
-    'veryfast',
-    '-crf',
-    '23',
-    '-pix_fmt',
-    'yuv420p',
-    '-fps_mode',
-    'vfr',
-    '-movflags',
-    '+faststart',
-    '-progress',
-    'pipe:1',
-    '-nostats',
-    output,
+const COPY_VIDEO = ['-c:v', 'copy']
+const AUDIO = ['-c:a', 'aac', '-b:a', '96k']
+
+// Se a câmera mudou de formato no meio do histórico, só recomprimindo os trechos cabem num arquivo.
+function joinArgs(files: string[], takes: Take[], listFile: string): string[] {
+  const [{ header }] = takes
+  if (files.length === 1) return ['-i', files[0], ...COPY_VIDEO, ...AUDIO]
+  if (takes.every((take) => take.header.data.equals(header.data))) {
+    fs.writeFileSync(listFile, files.map((f) => `file '${path.basename(f)}'`).join('\n'))
+    return ['-f', 'concat', '-i', listFile, ...COPY_VIDEO, ...AUDIO]
+  }
+  const hasAudio = takes.every((take) => take.header.hasAudio)
+  const { width, height } = takes[takes.length - 1].header
+  const scaled = files.map((_, i) => `[${i}:v]scale=${width}:${height},setsar=1[v${i}];`).join('')
+  const labels = files.map((_, i) => (hasAudio ? `[v${i}][${i}:a]` : `[v${i}]`)).join('')
+  const graph = `${scaled}${labels}concat=n=${files.length}:v=1:a=${hasAudio ? '1[v][a]' : '0[v]'}`
+  return [
+    ...files.flatMap((f) => ['-i', f]),
+    ...['-filter_complex', graph, '-map', '[v]'],
+    ...(hasAudio ? ['-map', '[a]', ...AUDIO] : []),
+    ...['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p', '-fps_mode', 'vfr'],
   ]
-  const totalMs = files.length * SEGMENT_SECONDS * 1000
+}
+
+function runFfmpeg(args: string[], output: string, seconds: number, onProgress: (percent: number) => void): Promise<void> {
+  const common = ['-y', '-hide_banner', '-loglevel', 'error', '-progress', 'pipe:1', '-nostats']
   return new Promise((resolve, reject) => {
-    const proc = spawn(ffmpegPath(), args, { windowsHide: true })
+    const proc = spawn(ffmpegPath(), [...common, ...args, '-movflags', '+faststart', output], { windowsHide: true })
     let stderr = ''
     proc.stdout.on('data', (chunk: Buffer) => {
       const match = /out_time_us=(\d+)/.exec(chunk.toString())
-      if (match) onProgress(Math.min(99, Math.round(Number(match[1]) / 10 / totalMs)))
+      if (match) onProgress(Math.min(99, Math.round(Number(match[1]) / 10_000 / seconds)))
     })
     proc.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString()))
     proc.on('error', (err) => reject(new Error(`Não consegui abrir o ffmpeg: ${err.message}`)))
@@ -80,13 +58,24 @@ function runFfmpeg(
   })
 }
 
-export async function saveClip(
-  window: BrowserWindow,
-  buffers: unknown,
-  withAudio: unknown,
-): Promise<string | null> {
-  const segments = validate(buffers)
-  const audio = withAudio === true
+/** Junta os trechos num MP4. Sem troca de formato, a imagem sai idêntica à da câmera. */
+export async function writeClip(takes: Take[], output: string, onProgress: (percent: number) => void): Promise<void> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uatts-vms-clip-'))
+  try {
+    const files = takes.map(({ header, fragments }, i) => {
+      const file = path.join(dir, `take${i}.mp4`)
+      fs.writeFileSync(file, buildMp4(header, fragments))
+      return file
+    })
+    const seconds = takes.reduce((sum, take) => sum + secondsOf(take), 0)
+    await runFfmpeg(joinArgs(files, takes, path.join(dir, 'takes.txt')), output, seconds, onProgress)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+export async function saveClip(window: BrowserWindow, takes: Take[]): Promise<string | null> {
+  if (takes.length === 0) throw new Error('Histórico vazio')
   if (!fs.existsSync(ffmpegPath())) throw new Error('ffmpeg.exe não encontrado em bin/')
 
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
@@ -97,18 +86,6 @@ export async function saveClip(
   })
   if (pick.canceled || !pick.filePath) return null
 
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uatts-vms-clip-'))
-  try {
-    const files = segments.map((data, i) => {
-      const file = path.join(dir, `seg${String(i).padStart(3, '0')}.webm`)
-      fs.writeFileSync(file, data)
-      return file
-    })
-    const send = (percent: number) => window.webContents.send('clip:progress', percent)
-    await runFfmpeg(files, pick.filePath, audio, send)
-    send(100)
-    return pick.filePath
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true })
-  }
+  await writeClip(takes, pick.filePath, (percent) => window.webContents.send('clip:progress', percent))
+  return pick.filePath
 }

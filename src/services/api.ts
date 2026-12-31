@@ -4,6 +4,7 @@ import type {
   CameraIdentity,
   CameraInfo,
   CameraSetting,
+  HistoryState,
   FoundCamera,
   NearbyCamera,
   PlayerSummary,
@@ -48,8 +49,13 @@ export const api = {
   cameraSettings: (id: string): Promise<CameraSetting[]> => window.vms.cameraSettings(id).catch(cleanError),
   changeCameraSetting: (id: string, key: string, value: string): Promise<CameraSetting[]> =>
     window.vms.changeCameraSetting(id, key, value).catch(cleanError),
-  saveClip: (buffers: ArrayBuffer[], audio: boolean): Promise<string | null> =>
-    window.vms.saveClip(buffers, audio).catch(cleanError),
+  recordHistory: (id: string, token: string): Promise<void> => window.vms.recordHistory(id, token),
+  pauseHistory: (id: string): Promise<void> => window.vms.pauseHistory(id),
+  forgetHistory: (id: string): Promise<void> => window.vms.forgetHistory(id),
+  historySegment: (id: string, segment: number): Promise<Uint8Array<ArrayBuffer> | null> =>
+    window.vms.historySegment(id, segment),
+  onHistory: (callback: (id: string, state: HistoryState) => void): (() => void) => window.vms.onHistory(callback),
+  saveClip: (id: string): Promise<string | null> => window.vms.saveClip(id).catch(cleanError),
   saveCapture: (name: string, jpeg: ArrayBuffer): Promise<string> => window.vms.saveCapture(name, jpeg),
   openCapturesFolder: (): Promise<void> => window.vms.openCapturesFolder(),
   onCameraAlarm: (callback: (id: string, state: CameraAlarm) => void): (() => void) =>

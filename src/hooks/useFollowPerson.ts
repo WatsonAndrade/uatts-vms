@@ -17,11 +17,13 @@ import {
   setReversed,
 } from '../follow'
 import type { PersonBox } from '../person'
-import { cameraTravel, captureScene } from '../scene'
+import { type Scene, cameraTravel, captureScene, hasChanged } from '../scene'
 import { api } from '../services/api'
 
 const SEARCH_MS = 1000
 const CONFIRM_MS = 300
+// Com a cena parada, a IA só confere de vez em quando: ela é o que mais gasta CPU.
+const RECHECK_MS = 10_000
 const PAUSED_MS = 1000
 const SPEED = 0.5
 // O vídeo chega atrasado: olhar antes disso mediria a câmera ainda parada.
@@ -56,6 +58,8 @@ export function useFollowPerson(
     let stalled = 0
     let restUntil = 0
     let lastFrame = -1
+    let emptyScene: Scene | null = null
+    let emptySince = 0
     setStatus('searching')
 
     const forget = () => {
@@ -146,9 +150,15 @@ export function useFollowPerson(
         return SEARCH_MS
       }
       lastFrame = frame
-      const person = pickPerson(await detectPeople(video), target)
-      if (cancelled || isFollowPaused(cameraId)) return 0
-      if (person) return follow(person, video)
+      const scene = captureScene(video)
+      const isStill = emptyScene && Date.now() - emptySince < RECHECK_MS && !hasChanged(emptyScene, scene)
+      if (target || !isStill) {
+        const person = pickPerson(await detectPeople(video), target)
+        if (cancelled || isFollowPaused(cameraId)) return 0
+        emptyScene = person ? null : scene
+        emptySince = Date.now()
+        if (person) return follow(person, video)
+      }
       await lose()
       return SEARCH_MS
     }

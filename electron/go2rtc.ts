@@ -76,6 +76,14 @@ export async function removeStreams(prefix: string): Promise<void> {
   await Promise.all([...registered].filter((name) => name.startsWith(prefix)).map(removeStream))
 }
 
+/** O vídeo como a câmera manda, sem recomprimir. */
+export async function openMp4(name: string, signal: AbortSignal): Promise<AsyncIterable<Uint8Array>> {
+  // MP4 não aceita o som G.711 das câmeras: o go2rtc troca por FLAC, que não perde nada.
+  const res = await fetch(`${API}/api/stream.mp4?src=${encodeURIComponent(name)}&mp4=flac`, { signal })
+  if (!res.ok || !res.body) throw new Error(`go2rtc não entregou o vídeo (${res.status})`)
+  return res.body
+}
+
 export async function webrtcAnswer(name: string, offerSdp: string): Promise<string> {
   const res = await fetch(`${API}/api/webrtc?src=${encodeURIComponent(name)}`, {
     method: 'POST',

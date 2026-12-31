@@ -7,7 +7,8 @@ import { openCapturesFolder, saveCapture } from './captures'
 import { saveClip } from './clip'
 import { discoverAll } from './discovery'
 import { DVRIP_PORT, type PresetAction } from './dvrip'
-import { addStream, ensureGo2rtc, removeStream, removeStreams, stopGo2rtc, webrtcAnswer } from './go2rtc'
+import { addStream, ensureGo2rtc, openMp4, removeStream, removeStreams, stopGo2rtc, webrtcAnswer } from './go2rtc'
+import { type History, createHistory, keepRecording } from './history'
 import { connectNative, disconnectNative, isNativeOnly, nativeStreamUri } from './native'
 import { listAdapters } from './network'
 import { goToPosition, type Preset, removePosition, savePosition } from './presets'
@@ -52,6 +53,37 @@ async function startWebrtc(id: string, token: string, offerSdp: string): Promise
   const name = streamName(id, token)
   await addStream(name, isNativeOnly(id) ? nativeStreamUri(id, token) : await getPlayableUri(id, token))
   return webrtcAnswer(name, offerSdp)
+}
+
+interface Recording {
+  history: History
+  /** null = pausada. */
+  stop: AbortController | null
+}
+
+const recordings = new Map<string, Recording>()
+
+function pauseHistory(id: string): void {
+  const recording = recordings.get(id)
+  recording?.stop?.abort()
+  if (recording) recording.stop = null
+}
+
+function recordHistory(id: string, token: string, sender: WebContents): void {
+  pauseHistory(id)
+  const history =
+    recordings.get(id)?.history ??
+    createHistory((state) => {
+      if (recordings.has(id) && !sender.isDestroyed()) sender.send('history:state', id, state)
+    })
+  const stop = new AbortController()
+  recordings.set(id, { history, stop })
+  void keepRecording(history, (signal) => openMp4(streamName(id, token), signal), stop.signal)
+}
+
+function forgetHistory(id: string): void {
+  pauseHistory(id)
+  recordings.delete(id)
 }
 
 const loginTurns = new Map<string, number>()
@@ -168,6 +200,9 @@ function createWindow(): void {
       backgroundThrottling: false,
     },
   })
+
+  // Ao recarregar, a tela não avisa que saiu, e a gravação antiga ficaria rodando sozinha.
+  win.webContents.on('did-start-loading', () => [...recordings.keys()].forEach(forgetHistory))
 
   const devUrl = process.env.VITE_DEV_SERVER_URL
   if (devUrl) win.loadURL(devUrl)
@@ -305,10 +340,18 @@ function registerIpc(): void {
   ipcMain.handle('settings:change', async (_e, id: string, key: string, value: string) =>
     changeSetting(nativeCamera(String(id)).config, String(key), String(value)),
   )
-  ipcMain.handle('clip:save', (e, buffers: unknown, audio: unknown) => {
+  ipcMain.handle('history:record', (e, id: string, token: string) =>
+    recordHistory(String(id), String(token), e.sender),
+  )
+  ipcMain.handle('history:pause', (_e, id: string) => pauseHistory(String(id)))
+  ipcMain.handle('history:forget', (_e, id: string) => forgetHistory(String(id)))
+  ipcMain.handle('history:segment', (_e, id: string, segment: number) =>
+    recordings.get(String(id))?.history.read(Number(segment)) ?? null,
+  )
+  ipcMain.handle('clip:save', (e, id: string) => {
     const win = BrowserWindow.fromWebContents(e.sender)
     if (!win) throw new Error('Janela não encontrada')
-    return saveClip(win, buffers, audio)
+    return saveClip(win, recordings.get(String(id))?.history.takes() ?? [])
   })
   ipcMain.handle('capture:save', (_e, name: unknown, jpeg: unknown) => saveCapture(name, jpeg))
   ipcMain.handle('capture:openFolder', () => openCapturesFolder())

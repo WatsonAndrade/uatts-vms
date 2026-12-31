@@ -85,6 +85,18 @@ export interface CameraSetting {
   options: string[]
 }
 
+export interface HistorySegment {
+  id: number
+  /** Epoch ms: entre um trecho e outro pode haver uma queda. */
+  startedAt: number
+  seconds: number
+}
+
+export interface HistoryState {
+  segments: HistorySegment[]
+  hasAudio: boolean
+}
+
 export interface VmsBridge {
   rename(id: string, alias: string): Promise<CameraIdentity>
   setSize(id: string, width: number, height: number): Promise<void>
@@ -108,8 +120,14 @@ export interface VmsBridge {
   cameraSettings(id: string): Promise<CameraSetting[]>
   /** Devolve todos os ajustes relidos da câmera. */
   changeCameraSetting(id: string, key: string, value: string): Promise<CameraSetting[]>
+  recordHistory(id: string, token: string): Promise<void>
+  pauseHistory(id: string): Promise<void>
+  forgetHistory(id: string): Promise<void>
+  /** Devolve o trecho em MP4, ou null se ele já saiu do histórico. */
+  historySegment(id: string, segment: number): Promise<Uint8Array<ArrayBuffer> | null>
+  onHistory(callback: (id: string, state: HistoryState) => void): () => void
   /** Devolve o caminho do MP4, ou null se o usuário cancelou. */
-  saveClip(buffers: ArrayBuffer[], audio: boolean): Promise<string | null>
+  saveClip(id: string): Promise<string | null>
   saveCapture(name: string, jpeg: ArrayBuffer): Promise<string>
   openCapturesFolder(): Promise<void>
   onCameraAlarm(callback: (id: string, state: CameraAlarm) => void): () => void

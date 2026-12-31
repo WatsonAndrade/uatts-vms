@@ -7,7 +7,7 @@ import { loadSource } from './loadSource.mjs'
 
 const { START_PACE, getReversed, homeOf, learnNudge, offsetOf, pickPerson, planNudge, redoNudge, saveReversed, setReversed } =
   await loadSource('../src/follow.ts')
-const { SCENE_HEIGHT, SCENE_WIDTH, cameraTravel } = await loadSource('../src/scene.ts')
+const { SCENE_HEIGHT, SCENE_WIDTH, cameraTravel, hasChanged } = await loadSource('../src/scene.ts')
 const { PERSON_INPUT_SIZE, decodePeople } = await loadSource('../src/person.ts')
 const { endNudges, forgetPtz, hasNudges, nudgePtz, queuePtz, sendPtz } = ptz
 
@@ -160,4 +160,18 @@ test('guarda só o eixo confirmado, sem levar junto a inversão ainda em teste d
   assert.deepEqual(getReversed('cam'), { x: true, y: true })
   assert.deepEqual(JSON.parse([...saved.values()][0]), { x: true, y: false })
   delete globalThis.localStorage
+})
+
+test('nota alguém entrando na cena, mesmo longe e aos poucos', () => {
+  const empty = Float32Array.from({ length: SCENE_WIDTH * SCENE_HEIGHT }, (_, i) => 200 + ((i * 37) % 90))
+  const withCells = (count, difference) => empty.map((value, i) => (i >= 500 && i < 500 + count ? value - difference : value))
+  assert.equal(hasChanged(empty, empty), false)
+  assert.equal(hasChanged(empty, withCells(3, 60)), true)
+  assert.equal(hasChanged(empty, withCells(1, 60)), false) // relógio da imagem
+  assert.equal(hasChanged(empty, withCells(400, 12)), false) // ruído
+})
+
+test('nuvem que escurece tudo por igual não chama a IA', () => {
+  const day = Float32Array.from({ length: SCENE_WIDTH * SCENE_HEIGHT }, (_, i) => 300 + ((i * 37) % 90))
+  assert.equal(hasChanged(day, day.map((value) => value - 80)), false)
 })
