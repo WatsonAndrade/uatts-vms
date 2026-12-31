@@ -10,9 +10,13 @@ import {
   useAutoEnhance,
   valuesFor,
 } from '../enhance'
+import { cameraNames } from '../cameraName'
 import { api } from '../services/api'
-import type { CameraAlarm, CameraInfo, NearbyCamera } from '../types'
+import type { CameraAlarm, CameraIdentity, CameraInfo, NearbyCamera } from '../types'
+import { CameraIdentityMenu } from './CameraIdentityMenu'
+import { CameraSettings } from './CameraSettings'
 import { PtzPad } from './PtzPad'
+import { PtzPresets } from './PtzPresets'
 import { VideoPlayer } from './VideoPlayer'
 
 const ALARM_LABELS: Record<CameraAlarm['status'], string> = {
@@ -31,6 +35,8 @@ function alarmLabel(alarm: CameraAlarm | null): string {
 
 const isAlarmReliable = (alarm: CameraAlarm) => alarm.status === 'listening' && alarm.proven
 
+const hasNativeLogin = (alarm: CameraAlarm | null) => alarm?.status === 'listening' || alarm?.status === 'disabled'
+
 const RETRY_SECONDS = 15
 
 interface Props {
@@ -44,7 +50,18 @@ interface Props {
   initialHeight: number
   autoConnect: boolean
   freeSize: boolean
+  /** Outro player que já mostra a câmera deste IP. */
+  findOther: (host: string) => string | undefined
+  onShowOther: (key: string) => void
+  onHostChange: (host: string) => void
+  identity: CameraIdentity
+  onRenamed: (identity: CameraIdentity) => void
   onClose: () => void
+}
+
+// Num player pequeno o aviso nasce fora da área visível do formulário.
+function scrollToNotice(notice: HTMLElement | null): void {
+  notice?.scrollIntoView({ block: 'nearest' })
 }
 
 export function CameraTile({
@@ -57,6 +74,11 @@ export function CameraTile({
   initialHeight,
   autoConnect,
   freeSize,
+  findOther,
+  onShowOther,
+  onHostChange,
+  identity,
+  onRenamed,
   onClose,
 }: Props) {
   const [host, setHost] = useState(initialHost)
@@ -72,6 +94,7 @@ export function CameraTile({
   const preferredProfile = useRef(initialProfile)
   const [error, setError] = useState('')
   const [suggestions, setSuggestions] = useState<NearbyCamera[]>([])
+  const [repeatedHost, setRepeatedHost] = useState('')
   const [live, setLive] = useState(false)
   const [motion, setMotion] = useState(false)
   const [alarm, setAlarm] = useState<CameraAlarm | null>(null)
@@ -79,6 +102,7 @@ export function CameraTile({
   const [enhance, setEnhance] = useState<EnhanceSettings>(() => loadEnhance(sessionId))
   const [panelOpen, setPanelOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -138,6 +162,8 @@ export function CameraTile({
     setSuggestions([])
     setLoginCount((n) => n + 1)
     setHost(info.host) // o IP pode ter mudado desde a última conexão
+    onHostChange(info.host)
+    setRepeatedHost('')
     setToken(chosen?.token ?? '')
     setShowConfig(false)
     setPass('')
@@ -186,10 +212,18 @@ export function CameraTile({
   const renewSession = async () => {
     const info = await api.connectSaved(sessionId)
     setHost(info.host)
+    onHostChange(info.host)
   }
 
-  const connectTo = async (targetHost: string) => {
+  const hasSavedPassword = autoConnect || loginCount > 0
+
+  const connectTo = async (targetHost: string, allowRepeated = false) => {
     setRetrying(false)
+    const isSavedHere = hasSavedPassword && targetHost === initialHost
+    if (!allowRepeated && !isSavedHere && findOther(targetHost)) {
+      setRepeatedHost(targetHost)
+      return
+    }
     setBusy(true)
     setError('')
     setSuggestions([])
@@ -214,6 +248,7 @@ export function CameraTile({
     if (camera) await api.disconnect(sessionId, camera.profiles.map((p) => p.token))
     setCamera(null)
     setAlarm(null)
+    setSettingsOpen(false)
     setToken('')
     setShowConfig(true)
   }
@@ -260,20 +295,22 @@ export function CameraTile({
     else void tileRef.current?.requestFullscreen()
   }
 
-  const title = camera ? `${camera.manufacturer} ${camera.model}`.trim() : 'Nova câmera'
-  const hasSavedPassword = autoConnect || loginCount > 0
+  const { title, realName, traceable } = cameraNames(identity, camera)
+  const otherKey = repeatedHost && repeatedHost === host ? findOther(host) : undefined
   const state = live ? 'live' : camera ? 'wait' : 'off'
 
   return (
     <section
+      id={`player-${sessionId}`}
       className={motion ? 'tile has-motion' : 'tile'}
       ref={tileRef}
-      style={freeSize && initialWidth && initialHeight ? { width: initialWidth, height: initialHeight } : undefined}
+      style={initialWidth && initialHeight ? { width: initialWidth, height: initialHeight } : undefined}
     >
       <div className="tile-body">
         <div className="tile-header">
           <span className={`dot dot-${state}`} title={live ? 'Ao vivo' : camera ? 'Conectando' : 'Desconectada'} />
-          <strong title={title}>{title}</strong>
+          <strong title={traceable}>{title}</strong>
+          {identity.alias && realName && <span className="real-name">{realName}</span>}
           {live && <span className="badge-live">AO VIVO</span>}
           {motion && <span className="badge-motion">{alarm?.person ? 'PESSOA' : 'MOVIMENTO'}</span>}
           <span className="tile-actions">
@@ -308,6 +345,15 @@ export function CameraTile({
               </button>
               {menuOpen && (
                 <div className="kebab-menu">
+                  {hasSavedPassword && (
+                    <CameraIdentityMenu
+                      cameraId={sessionId}
+                      identity={identity}
+                      realName={realName}
+                      host={initialHost}
+                      onRenamed={onRenamed}
+                    />
+                  )}
                   {camera && <p className="kebab-note">Movimento: {alarmLabel(alarm)}</p>}
                   <button
                     onClick={() => {
@@ -317,13 +363,23 @@ export function CameraTile({
                   >
                     ⛶ Tela cheia
                   </button>
+                  {camera && hasNativeLogin(alarm) && (
+                    <button
+                      onClick={() => {
+                        setSettingsOpen(true)
+                        setMenuOpen(false)
+                      }}
+                    >
+                      ◐ Ajustes da câmera
+                    </button>
+                  )}
                   <button
                     onClick={() => {
                       setShowConfig((v) => !v)
                       setMenuOpen(false)
                     }}
                   >
-                    ⚙ Configurações
+                    ⚙ Conexão
                   </button>
                   <button
                     className="danger"
@@ -345,7 +401,7 @@ export function CameraTile({
             <VideoPlayer
               key={`${sessionId}|${token}`}
               cameraId={sessionId}
-              cameraName={title}
+              cameraName={traceable}
               profileToken={token}
               loginCount={loginCount}
               renewSession={renewSession}
@@ -378,8 +434,12 @@ export function CameraTile({
               </div>
             )}
             <div className="ptz-overlay">
+              <PtzPresets key={identity.serial} cameraId={sessionId} profileToken={token} onError={setError} />
               <PtzPad cameraId={sessionId} profileToken={token} onError={setError} />
             </div>
+            {settingsOpen && (
+              <CameraSettings key={loginCount} cameraId={sessionId} onClose={() => setSettingsOpen(false)} />
+            )}
           </>
         )}
 
@@ -400,12 +460,13 @@ export function CameraTile({
               >
                 Conectar em {c.host}
                 {c.name && ` (${c.name})`}
+                {findOther(c.host) && ' — já está na tela'}
               </button>
             ))}
             <input placeholder="IP" value={host} onChange={(e) => setHost(e.target.value)} />
             <input
               type="number"
-              placeholder="Porta ONVIF"
+              placeholder="Porta"
               value={port}
               onChange={(e) => setPort(Number(e.target.value))}
             />
@@ -417,6 +478,17 @@ export function CameraTile({
               value={pass}
               onChange={(e) => setPass(e.target.value)}
             />
+            {otherKey && (
+              <div className="repeated" role="alert" ref={scrollToNotice}>
+                <p>Esta câmera já está em outro player.</p>
+                <button type="button" onClick={() => onShowOther(otherKey)}>
+                  Mostrar o outro
+                </button>
+                <button type="button" disabled={busy} onClick={() => connectTo(host, true)}>
+                  Conectar mesmo assim
+                </button>
+              </div>
+            )}
             <button type="submit" disabled={busy || !host}>
               {busy ? 'Conectando…' : hasSavedPassword ? 'Reconectar com a senha salva' : 'Conectar'}
             </button>

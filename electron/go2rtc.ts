@@ -60,7 +60,8 @@ export function stopGo2rtc(): void {
 export async function addStream(name: string, src: string): Promise<void> {
   if (registered.has(name)) return
   const url = `${API}/api/streams?name=${encodeURIComponent(name)}&src=${encodeURIComponent(src)}`
-  const res = await fetch(url, { method: 'PUT' })
+  // PUT gravaria a URL, com a senha, no go2rtc.yaml.
+  const res = await fetch(url, { method: 'PATCH' })
   if (!res.ok) throw new Error(`go2rtc recusou o stream (${res.status})`)
   registered.add(name)
 }

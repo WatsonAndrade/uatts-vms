@@ -1,4 +1,15 @@
-import type { Adapter, CameraAlarm, CameraInfo, FoundCamera, NearbyCamera, PlayerSummary } from '../types'
+import type {
+  Adapter,
+  CameraAlarm,
+  CameraIdentity,
+  CameraInfo,
+  CameraSetting,
+  FoundCamera,
+  NearbyCamera,
+  PlayerSummary,
+  Preset,
+  UpdateState,
+} from '../types'
 
 // O Electron prefixa todo erro do main com "Error invoking remote method '...': Error: ".
 const cleanError = (error: Error): never => {
@@ -11,6 +22,7 @@ export const api = {
   nearby: (): Promise<NearbyCamera[]> => window.vms.nearby(),
   players: (): Promise<PlayerSummary[]> => window.vms.players(),
   setProfile: (id: string, token: string): Promise<void> => window.vms.setProfile(id, token),
+  rename: (id: string, alias: string): Promise<CameraIdentity> => window.vms.rename(id, alias).catch(cleanError),
   setSize: (id: string, width: number, height: number): Promise<void> =>
     window.vms.setSize(id, width, height),
   removePlayer: (id: string): Promise<void> => window.vms.removePlayer(id),
@@ -24,10 +36,27 @@ export const api = {
   ptzMove: (id: string, token: string, x: number, y: number, zoom: number): Promise<void> =>
     window.vms.ptzMove(id, token, x, y, zoom).catch(cleanError),
   ptzStop: (id: string, token: string): Promise<void> => window.vms.ptzStop(id, token).catch(cleanError),
+  presets: (id: string): Promise<Preset[]> => window.vms.presets(id).catch(cleanError),
+  savePreset: (id: string, token: string, name: string): Promise<Preset[]> =>
+    window.vms.savePreset(id, token, name).catch(cleanError),
+  goToPreset: (id: string, token: string, preset: string): Promise<void> =>
+    window.vms.goToPreset(id, token, preset).catch(cleanError),
+  removePreset: (id: string, token: string, preset: string): Promise<Preset[]> =>
+    window.vms.removePreset(id, token, preset).catch(cleanError),
+  cameraSettings: (id: string): Promise<CameraSetting[]> => window.vms.cameraSettings(id).catch(cleanError),
+  changeCameraSetting: (id: string, key: string, value: string): Promise<CameraSetting[]> =>
+    window.vms.changeCameraSetting(id, key, value).catch(cleanError),
   saveClip: (buffers: ArrayBuffer[], audio: boolean): Promise<string | null> =>
     window.vms.saveClip(buffers, audio).catch(cleanError),
   saveCapture: (name: string, dataUrl: string): Promise<string> => window.vms.saveCapture(name, dataUrl),
+  openCapturesFolder: (): Promise<void> => window.vms.openCapturesFolder(),
   onCameraAlarm: (callback: (id: string, state: CameraAlarm) => void): (() => void) =>
     window.vms.onCameraAlarm(callback),
+  updateState: (): Promise<UpdateState | null> => window.vms.updateState(),
+  checkUpdate: (): Promise<void> => window.vms.checkUpdate(),
+  installUpdate: (): Promise<void> => window.vms.installUpdate(),
+  onUpdateState: (callback: (state: UpdateState) => void): (() => void) => window.vms.onUpdateState(callback),
+  onCameraIdentity: (callback: (id: string, identity: CameraIdentity) => void): (() => void) =>
+    window.vms.onCameraIdentity(callback),
   onClipProgress: (callback: (percent: number) => void): (() => void) => window.vms.onClipProgress(callback),
 }

@@ -7,6 +7,8 @@ export interface FoundCamera {
   name: string
   serial: string
   reachable: boolean
+  /** Player que já tem esta câmera, pelo número de série. */
+  playerId?: string
 }
 
 export interface NearbyCamera {
@@ -35,6 +37,23 @@ export interface CameraInfo {
   profiles: CameraProfile[]
 }
 
+export interface CameraIdentity {
+  /** Nome dado pelo usuário; vazio = nenhum. */
+  alias: string
+  /** Nome da câmera na rede. */
+  deviceName: string
+  serial: string
+}
+
+export interface UpdateState {
+  current: string
+  /** Versão nova encontrada; vazio = nenhuma. */
+  version: string
+  status: 'idle' | 'checking' | 'latest' | 'available' | 'downloading' | 'installing'
+  percent: number
+  error: string
+}
+
 export interface PlayerSummary {
   id: string
   host: string
@@ -44,6 +63,7 @@ export interface PlayerSummary {
   width: number
   height: number
   hasPassword: boolean
+  identity: CameraIdentity
 }
 
 export interface CameraAlarm {
@@ -54,7 +74,19 @@ export interface CameraAlarm {
   person: boolean
 }
 
+export interface Preset {
+  token: string
+  name: string
+}
+
+export interface CameraSetting {
+  key: string
+  value: string
+  options: string[]
+}
+
 export interface VmsBridge {
+  rename(id: string, alias: string): Promise<CameraIdentity>
   setSize(id: string, width: number, height: number): Promise<void>
   connectSaved(sessionId: string): Promise<CameraInfo>
   nearby(): Promise<NearbyCamera[]>
@@ -68,10 +100,23 @@ export interface VmsBridge {
   webrtc(id: string, token: string, offerSdp: string): Promise<string>
   ptzMove(id: string, token: string, x: number, y: number, zoom: number): Promise<void>
   ptzStop(id: string, token: string): Promise<void>
+  presets(id: string): Promise<Preset[]>
+  savePreset(id: string, token: string, name: string): Promise<Preset[]>
+  goToPreset(id: string, token: string, preset: string): Promise<void>
+  removePreset(id: string, token: string, preset: string): Promise<Preset[]>
+  cameraSettings(id: string): Promise<CameraSetting[]>
+  /** Devolve todos os ajustes relidos da câmera. */
+  changeCameraSetting(id: string, key: string, value: string): Promise<CameraSetting[]>
   /** Devolve o caminho do MP4, ou null se o usuário cancelou. */
   saveClip(buffers: ArrayBuffer[], audio: boolean): Promise<string | null>
   saveCapture(name: string, dataUrl: string): Promise<string>
+  openCapturesFolder(): Promise<void>
   onCameraAlarm(callback: (id: string, state: CameraAlarm) => void): () => void
+  updateState(): Promise<UpdateState | null>
+  checkUpdate(): Promise<void>
+  installUpdate(): Promise<void>
+  onUpdateState(callback: (state: UpdateState) => void): () => void
+  onCameraIdentity(callback: (id: string, identity: CameraIdentity) => void): () => void
   onClipProgress(callback: (percent: number) => void): () => void
 }
 

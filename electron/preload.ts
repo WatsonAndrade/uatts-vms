@@ -9,6 +9,7 @@ const api = {
   nearby: () => ipcRenderer.invoke('camera:nearby'),
   players: () => ipcRenderer.invoke('players:list'),
   setProfile: (id: string, token: string) => ipcRenderer.invoke('players:setProfile', id, token),
+  rename: (id: string, alias: string) => ipcRenderer.invoke('players:rename', id, alias),
   setSize: (id: string, width: number, height: number) =>
     ipcRenderer.invoke('players:setSize', id, width, height),
   removePlayer: (id: string) => ipcRenderer.invoke('players:remove', id),
@@ -18,13 +19,40 @@ const api = {
   ptzMove: (id: string, token: string, x: number, y: number, zoom: number) =>
     ipcRenderer.invoke('ptz:move', id, token, x, y, zoom),
   ptzStop: (id: string, token: string) => ipcRenderer.invoke('ptz:stop', id, token),
+  presets: (id: string) => ipcRenderer.invoke('presets:list', id),
+  savePreset: (id: string, token: string, name: string) => ipcRenderer.invoke('presets:save', id, token, name),
+  goToPreset: (id: string, token: string, preset: string) =>
+    ipcRenderer.invoke('presets:goTo', id, token, preset),
+  removePreset: (id: string, token: string, preset: string) =>
+    ipcRenderer.invoke('presets:remove', id, token, preset),
+  cameraSettings: (id: string) => ipcRenderer.invoke('settings:read', id),
+  changeCameraSetting: (id: string, key: string, value: string) =>
+    ipcRenderer.invoke('settings:change', id, key, value),
   saveClip: (buffers: ArrayBuffer[], audio: boolean) => ipcRenderer.invoke('clip:save', buffers, audio),
   saveCapture: (name: string, dataUrl: string) => ipcRenderer.invoke('capture:save', name, dataUrl),
+  openCapturesFolder: () => ipcRenderer.invoke('capture:openFolder'),
   onCameraAlarm: (callback: (id: string, state: unknown) => void) => {
     const handler = (_e: unknown, id: string, state: unknown) => callback(id, state)
     ipcRenderer.on('camera:alarm', handler)
     return () => {
       ipcRenderer.removeListener('camera:alarm', handler)
+    }
+  },
+  updateState: () => ipcRenderer.invoke('update:state'),
+  checkUpdate: () => ipcRenderer.invoke('update:check'),
+  installUpdate: () => ipcRenderer.invoke('update:install'),
+  onUpdateState: (callback: (state: unknown) => void) => {
+    const handler = (_e: unknown, state: unknown) => callback(state)
+    ipcRenderer.on('update:state', handler)
+    return () => {
+      ipcRenderer.removeListener('update:state', handler)
+    }
+  },
+  onCameraIdentity: (callback: (id: string, identity: unknown) => void) => {
+    const handler = (_e: unknown, id: string, identity: unknown) => callback(id, identity)
+    ipcRenderer.on('camera:identity', handler)
+    return () => {
+      ipcRenderer.removeListener('camera:identity', handler)
     }
   },
   onClipProgress: (callback: (percent: number) => void) => {

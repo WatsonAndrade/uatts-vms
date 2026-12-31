@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { type CaptureEvent, useCaptureEvents } from '../eventStore'
+import { api } from '../services/api'
 
 interface Props {
   onClose: () => void
@@ -13,6 +14,12 @@ function formatTime(ms: number): string {
 export function EventsPanel({ onClose }: Props) {
   const events = useCaptureEvents()
   const [open, setOpen] = useState<CaptureEvent | null>(null)
+  const [folderError, setFolderError] = useState(false)
+
+  const openFolder = () => {
+    setFolderError(false)
+    api.openCapturesFolder().catch(() => setFolderError(true))
+  }
 
   return (
     <div className="events-panel">
@@ -20,6 +27,8 @@ export function EventsPanel({ onClose }: Props) {
         <strong>Eventos recentes</strong>
         <span className="count">{events.length}</span>
         <span className="spacer" />
+        {folderError && <span className="error">Não foi possível abrir a pasta</span>}
+        <button onClick={openFolder}>Abrir pasta das fotos</button>
         <button className="icon-btn" title="Fechar" onClick={onClose}>
           ✕
         </button>

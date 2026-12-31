@@ -1,64 +1,18 @@
 import assert from 'node:assert/strict'
-import net from 'node:net'
 import test from 'node:test'
 import alarms from '../dist-electron/alarms.js'
 import dvrip from '../dist-electron/dvrip.js'
+import { fakeCamera, frame } from './fakeCamera.mjs'
 
 const { listenAlarms, sofiaHash } = dvrip
 const TIMING = { holdMs: 40, retryMs: 30 }
 
-function frame(id, body) {
-  const data = body === null ? Buffer.alloc(0) : Buffer.from(`${JSON.stringify(body)}\n\0`)
-  const head = Buffer.alloc(20)
-  head[0] = 0xff
-  head.writeUInt32LE(7, 4)
-  head.writeUInt16LE(id, 14)
-  head.writeUInt32LE(data.length, 16)
-  return Buffer.concat([head, data])
-}
-
 const alarm = (Event, Status) => frame(1504, { Name: 'AlarmInfo', AlarmInfo: { Channel: 0, Event, Status } })
-
-// Câmera mínima: responde login, configuração, inscrição e keepalive.
-async function fakeCamera(t, { login = { Ret: 100, SessionID: '0x7', ChannelNum: 1 }, motionEnabled = true, encrypted = false, port = 0 } = {}) {
-  const camera = { logins: [], keepAlives: 0, ptz: [], socket: null }
-  const server = net.createServer((socket) => {
-    camera.socket = socket
-    socket.on('error', () => undefined)
-    let pending = Buffer.alloc(0)
-    socket.on('data', (chunk) => {
-      pending = Buffer.concat([pending, chunk])
-      while (pending.length >= 20 && pending.length >= 20 + pending.readUInt32LE(16)) {
-        const id = pending.readUInt16LE(14)
-        const end = 20 + pending.readUInt32LE(16)
-        const body = JSON.parse(pending.subarray(20, end - 2).toString())
-        pending = pending.subarray(end)
-        if (id === 1000) camera.logins.push(body)
-        if (id === 1000) socket.write(frame(1001, login))
-        if (id === 1042) {
-          const config = { Ret: 100, Name: body.Name, [body.Name]: [{ Enable: motionEnabled }] }
-          socket.write(frame(1043, encrypted ? null : config))
-        }
-        if (id === 1500) socket.write(frame(1501, { Ret: 100 }))
-        if (id === 1400) camera.ptz.push(body.OPPTZControl)
-        if (id === 1400) socket.write(frame(1401, { Ret: 100 }))
-        if (id === 1006) camera.keepAlives++
-        if (id === 1006) socket.write(frame(1007, { Ret: 100 }))
-      }
-    })
-  })
-  await new Promise((resolve) => server.listen(port, '127.0.0.1', resolve))
-  t.after(() => {
-    camera.socket?.destroy()
-    server.close()
-  })
-  return Object.assign(camera, { port: server.address().port })
-}
 
 function listen(t, port) {
   const states = []
   const waiting = new Set()
-  const { stop, ptz } = listenAlarms({ host: '127.0.0.1', port, user: 'admin', pass: 'teste' }, (state) => {
+  const { stop, ptz, preset, config } = listenAlarms({ host: '127.0.0.1', port, user: 'admin', pass: 'teste' }, (state) => {
     states.push(state)
     waiting.forEach((check) => check(state))
   }, TIMING)
@@ -75,7 +29,7 @@ function listen(t, port) {
       }
       waiting.add(check)
     })
-  return { states, until, stop, ptz }
+  return { states, until, stop, ptz, preset, config }
 }
 
 test('hash da senha vazia confere com o valor conhecido do protocolo', () => {
@@ -236,4 +190,36 @@ test('move e para a câmera pelo protocolo nativo', async (t) => {
     ['DirectionUp', -1, 1],
     ['DirectionUp', -1, 1],
   ])
+})
+
+test('salva e chama posições pelo protocolo nativo', async (t) => {
+  const camera = await fakeCamera(t)
+  const { until, preset } = listen(t, camera.port)
+  await assert.rejects(preset('GotoPreset', 20), /indisponível/)
+  await until((s) => s.status === 'listening')
+  await preset('SetPreset', 20)
+  await preset('GotoPreset', 20)
+  assert.deepEqual(camera.ptz.map(({ Command, Parameter }) => [Command, Parameter.Preset]), [['SetPreset', 20], ['GotoPreset', 20]])
+})
+
+test('lê ajustes ao mesmo tempo sem trocar as respostas', async (t) => {
+  const camera = await fakeCamera(t, { configs: { A: { valor: 1 }, B: { valor: 2 }, Vazio: [null] } })
+  const { until, config } = listen(t, camera.port)
+  await until((s) => s.status === 'listening')
+  const read = await Promise.all(['A', 'B', 'Vazio', 'Inexistente'].map((name) => config.read(name)))
+  assert.deepEqual(read, [{ valor: 1 }, { valor: 2 }, null, null])
+  assert.deepEqual(await config.ability('SystemFunction'), { OtherFunction: { SupportDetectTrack: true } })
+})
+
+test('gravar um ajuste atualiza o estado do alarme', async (t) => {
+  const camera = await fakeCamera(t, { motionEnabled: false })
+  const { until, config } = listen(t, camera.port)
+  await until((s) => s.status === 'disabled')
+  await config.write('Detect.MotionDetect.[0]', { Enable: true })
+  await until((s) => s.status === 'listening')
+  assert.deepEqual(camera.writes[0]['Detect.MotionDetect.[0]'], { Enable: true })
+  camera.silentConfig = true // gravou, mas a releitura do alarme falha
+  await config.write('Detect.MotionDetect.[0]', { Enable: true })
+  camera.silentConfig = false
+  await assert.rejects(config.write('Recusa', {}), /recusou/)
 })

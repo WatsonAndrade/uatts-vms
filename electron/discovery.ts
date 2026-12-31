@@ -14,10 +14,11 @@ export interface FoundCamera {
   reachable: boolean
 }
 
-const ONVIF_FALLBACK_PORTS = [8899, 80]
+// A 80 costuma ser só a página web da câmera.
+const PORTS_BY_PREFERENCE = [8899, 34567, 80]
 
 function suggestedPort(openPorts: number[]): number {
-  return ONVIF_FALLBACK_PORTS.find((p) => openPorts.includes(p)) ?? 80
+  return PORTS_BY_PREFERENCE.find((p) => openPorts.includes(p)) ?? 80
 }
 
 export async function discoverAll(adapterAddress?: string): Promise<FoundCamera[]> {

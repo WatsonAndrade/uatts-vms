@@ -1,7 +1,7 @@
-export interface FaceCandidate {
+import type { FaceQuality } from './yunet'
+
+export interface FaceCandidate extends FaceQuality {
   image: ImageBitmap
-  /** Variância do Laplaciano: quanto maior, mais nítido. */
-  sharpness: number
 }
 
 export interface FaceRequest {

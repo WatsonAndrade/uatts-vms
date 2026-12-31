@@ -123,6 +123,7 @@ export async function findHostBySerial(serial: string): Promise<string | null> {
   return (await findHit((hit) => hit.serial === serial))?.host ?? null
 }
 
-export async function findSerialByHost(host: string): Promise<string | null> {
-  return (await findHit((hit) => hit.host === host))?.serial || null
+export async function findDeviceByHost(host: string): Promise<{ serial: string; name: string } | null> {
+  const hit = await findHit((h) => h.host === host)
+  return hit?.serial ? { serial: hit.serial, name: hit.name } : null
 }

@@ -44,8 +44,8 @@ export function stopAlarms(id: string): void {
   listeners.delete(id)
 }
 
-export async function nativePtz(id: string, x: number, y: number, zoom: number): Promise<void> {
+export function nativeCamera(id: string): AlarmListener {
   const connection = listeners.get(id)?.connection
-  if (!connection) throw new Error('PTZ nativo indisponível')
-  await connection.ptz(x, y, zoom)
+  if (!connection) throw new Error('Câmera sem conexão nativa')
+  return connection
 }

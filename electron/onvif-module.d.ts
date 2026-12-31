@@ -12,6 +12,10 @@ declare module 'onvif' {
     getDeviceInformation(cb: Callback<{ manufacturer: string; model: string }>): void
     getStreamUri(opts: { protocol: string; profileToken?: string }, cb: Callback<{ uri: string }>): void
     continuousMove(opts: { x?: number; y?: number; zoom?: number; profileToken?: string }, cb?: Callback): void
+    getPresets(opts: { profileToken?: string }, cb: Callback<Record<string, string | number>>): void
+    setPreset(opts: { profileToken?: string; presetName: string }, cb: Callback): void
+    gotoPreset(opts: { profileToken?: string; preset: string }, cb: Callback): void
+    removePreset(opts: { profileToken?: string; presetToken: string }, cb: Callback): void
     stop(opts: { panTilt?: boolean; zoom?: boolean; profileToken?: string }, cb?: Callback): void
   }
 

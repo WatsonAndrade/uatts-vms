@@ -1,33 +1,48 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
+import { app, BrowserWindow, ipcMain, type WebContents } from 'electron'
+import { autoUpdater } from 'electron-updater'
 import path from 'node:path'
-import { nativePtz, startAlarms, stopAlarms } from './alarms'
-import { saveCapture } from './captures'
+import { nativeCamera, startAlarms, stopAlarms } from './alarms'
+import { changeSetting, readSettings } from './cameraSettings'
+import { openCapturesFolder, saveCapture } from './captures'
 import { saveClip } from './clip'
 import { discoverAll } from './discovery'
+import { DVRIP_PORT, type PresetAction } from './dvrip'
 import { addStream, ensureGo2rtc, removeStream, removeStreams, stopGo2rtc, webrtcAnswer } from './go2rtc'
+import { connectNative, disconnectNative, isNativeOnly, nativeStreamUri } from './native'
 import { listAdapters } from './network'
+import { goToPosition, type Preset, removePosition, savePosition } from './presets'
 import { connectWithRecovery } from './reconnect'
 import {
+  assertCanSavePresets,
+  findPlayerBySerial,
+  getPlayerPresets,
   getSavedPassword,
   getSavedPlayer,
   getSavedSerial,
   listPlayers,
   removePlayer,
   savePlayer,
+  setPlayerAlias,
+  setPlayerDevice,
   setPlayerHost,
+  setPlayerPresets,
   setPlayerProfile,
-  setPlayerSerial,
   setPlayerSize,
 } from './store'
 import {
+  type CameraInfo,
   connectCamera,
   disconnectCamera,
   getPlayableUri,
+  goToPtzPreset,
   ptzMove,
   ptzStop,
+  removePtzPreset,
+  savePtzPreset,
 } from './onvif'
-import { forgetPtz, sendPtz } from './ptz'
-import { findHostBySerial, findSerialByHost, listNearby } from './xmeye'
+import { forgetPtz, queuePtz, sendPtz } from './ptz'
+import { createUpdates } from './updates'
+import { findDeviceByHost, findHostBySerial, listNearby } from './xmeye'
 
 const streamName = (id: string, token: string) => `cam_${id}_${token}`.replace(/[^A-Za-z0-9]/g, '_')
 
@@ -35,7 +50,7 @@ async function startWebrtc(id: string, token: string, offerSdp: string): Promise
   if (typeof offerSdp !== 'string' || offerSdp.length > 100_000) throw new Error('Oferta SDP inválida')
   await ensureGo2rtc()
   const name = streamName(id, token)
-  await addStream(name, await getPlayableUri(id, token))
+  await addStream(name, isNativeOnly(id) ? nativeStreamUri(id, token) : await getPlayableUri(id, token))
   return webrtcAnswer(name, offerSdp)
 }
 
@@ -51,9 +66,77 @@ function currentTurn(id: string): () => boolean {
   return () => loginTurns.get(id) === turn
 }
 
-async function rememberSerial(id: string, host: string): Promise<void> {
-  const serial = await findSerialByHost(host)
-  if (serial) setPlayerSerial(id, host, serial)
+interface Login {
+  host: string
+  port: number
+  user: string
+  pass: string
+}
+
+async function login(id: string, { host, port, user, pass }: Login, isCurrent: () => boolean): Promise<CameraInfo> {
+  if (port === DVRIP_PORT) {
+    const info = await connectNative(id, host, user, pass, isCurrent)
+    disconnectCamera(id)
+    return info
+  }
+  const info = await connectCamera(id, host, port, user, pass, isCurrent)
+  disconnectNative(id)
+  return info
+}
+
+// Algumas câmeras iCSee vêm com o ONVIF desligado e só atendem pelo protocolo nativo.
+// Só no login manual: uma câmera ainda ligando também recusa o ONVIF por alguns segundos.
+async function loginWithFallback(id: string, target: Login, isCurrent: () => boolean): Promise<CameraInfo> {
+  try {
+    return await login(id, target, isCurrent)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ECONNREFUSED' || target.port === DVRIP_PORT) throw error
+    return login(id, { ...target, port: DVRIP_PORT }, isCurrent)
+  }
+}
+
+function sendIdentity(id: string, page: WebContents): void {
+  const identity = getSavedPlayer(id)?.identity
+  if (identity && !page.isDestroyed()) page.send('camera:identity', id, identity)
+}
+
+async function rememberDevice(id: string, host: string, page: WebContents): Promise<void> {
+  const device = await findDeviceByHost(host)
+  if (!device) return
+  setPlayerDevice(id, host, device)
+  sendIdentity(id, page)
+}
+
+const presetCamera = (id: string, token: string) => ({
+  isNativeReady: () => isNativeOnly(id) || nativeCamera(id).isReady(),
+  native: async (action: PresetAction, slot: number) => nativeCamera(id).preset(action, slot),
+  onvif: {
+    save: () => savePtzPreset(id, token),
+    goTo: (preset: string) => goToPtzPreset(id, token, preset),
+    remove: (preset: string) => removePtzPreset(id, token, preset),
+  },
+})
+
+const presetStore = (id: string) => ({
+  read: () => getPlayerPresets(id),
+  write: (presets: Preset[]) => setPlayerPresets(id, presets),
+})
+
+const UPDATE_CHECK_MS = 6 * 60 * 60 * 1000
+
+function startUpdates(): void {
+  autoUpdater.autoDownload = false
+  autoUpdater.autoInstallOnAppQuit = false
+  autoUpdater.disableWebInstaller = true
+  const updates = createUpdates(autoUpdater, app.getVersion(), (state) =>
+    BrowserWindow.getAllWindows().forEach((win) => win.webContents.send('update:state', state)),
+  )
+  ipcMain.handle('update:state', () => (app.isPackaged ? updates.state() : null))
+  ipcMain.handle('update:check', () => updates.check())
+  ipcMain.handle('update:install', () => updates.install())
+  if (!app.isPackaged) return
+  void updates.check()
+  setInterval(updates.check, UPDATE_CHECK_MS)
 }
 
 function createWindow(): void {
@@ -80,9 +163,10 @@ function createWindow(): void {
 
 function registerIpc(): void {
   ipcMain.handle('network:adapters', () => listAdapters())
-  ipcMain.handle('camera:discover', (_e, adapterAddress?: string) =>
-    discoverAll(adapterAddress ? String(adapterAddress) : undefined),
-  )
+  ipcMain.handle('camera:discover', async (_e, adapterAddress?: string) => {
+    const found = await discoverAll(adapterAddress ? String(adapterAddress) : undefined)
+    return found.map((camera) => ({ ...camera, playerId: findPlayerBySerial(camera.serial) }))
+  })
   ipcMain.handle(
     'camera:connect',
     async (e, sessionId: string, host: string, port: number, user: string, pass: string) => {
@@ -94,7 +178,8 @@ function registerIpc(): void {
       const isCurrent = currentTurn(id)
       const info = await connectWithRecovery(
         { host: String(host), serial },
-        (target) => connectCamera(id, target, Number(port), String(user), password, isCurrent),
+        (target) =>
+          loginWithFallback(id, { host: target, port: Number(port), user: String(user), pass: password }, isCurrent),
         findHostBySerial,
       )
       startTurn(id) // descarta reconexões automáticas iniciadas durante este login
@@ -109,10 +194,12 @@ function registerIpc(): void {
         profileToken: profile?.token,
         serial,
       })
+      sendIdentity(id, e.sender)
+      stopAlarms(id) // uma escuta recusada antes não tentaria de novo
       startAlarms(id, { host: info.host, user: String(user), pass: password }, e.sender)
       await removeStreams(streamName(id, '')) // o go2rtc ainda aponta para o endereço antigo
       // Mesmo com série salva: a câmera pode ter sido trocada por outra no mesmo IP.
-      void rememberSerial(id, info.host).catch(() => undefined)
+      void rememberDevice(id, info.host, e.sender).catch(() => undefined)
       return info
     },
   )
@@ -125,13 +212,14 @@ function registerIpc(): void {
     const isCurrent = currentTurn(id)
     const info = await connectWithRecovery(
       { host: saved.host, serial },
-      (target) => connectCamera(id, target, saved.port, saved.user, password, isCurrent),
+      (target) => login(id, { host: target, port: saved.port, user: saved.user, pass: password }, isCurrent),
       findHostBySerial,
     )
     if (info.host !== saved.host) setPlayerHost(id, info.host)
     startAlarms(id, { host: info.host, user: saved.user, pass: password }, e.sender)
     await removeStreams(streamName(id, ''))
-    if (!serial) void rememberSerial(id, info.host).catch(() => undefined)
+    // Mesmo com série salva: o IP pode ter passado a outra câmera.
+    void rememberDevice(id, info.host, e.sender).catch(() => undefined)
     return info
   })
   ipcMain.handle('camera:nearby', () => listNearby())
@@ -139,6 +227,10 @@ function registerIpc(): void {
   ipcMain.handle('players:setProfile', (_e, id: string, token: string) =>
     setPlayerProfile(String(id), String(token)),
   )
+  ipcMain.handle('players:rename', (_e, id: string, alias: string) => {
+    setPlayerAlias(String(id), String(alias))
+    return getSavedPlayer(String(id))?.identity
+  })
   ipcMain.handle('players:setSize', (_e, id: string, width: number, height: number) =>
     setPlayerSize(String(id), Number(width), Number(height)),
   )
@@ -154,25 +246,41 @@ function registerIpc(): void {
     forgetPtz(String(id))
     for (const token of tokens) await removeStream(streamName(String(id), String(token)))
     disconnectCamera(String(id))
+    disconnectNative(String(id))
   })
   ipcMain.handle('stream:webrtc', (_e, id: string, token: string, offerSdp: string) =>
     startWebrtc(String(id), String(token), offerSdp),
   )
-  ipcMain.handle('ptz:move', (_e, id: string, token: string, x: number, y: number, zoom: number) =>
-    sendPtz(
-      String(id),
-      'move',
-      () => ptzMove(String(id), String(token), Number(x), Number(y), Number(zoom)),
-      () => nativePtz(String(id), Number(x), Number(y), Number(zoom)),
+  ipcMain.handle('ptz:move', (_e, id: string, token: string, x: number, y: number, zoom: number) => {
+    const native = async () => nativeCamera(String(id)).ptz(Number(x), Number(y), Number(zoom))
+    const onvif = () => ptzMove(String(id), String(token), Number(x), Number(y), Number(zoom))
+    return sendPtz(String(id), 'move', isNativeOnly(String(id)) ? native : onvif, native)
+  })
+  ipcMain.handle('ptz:stop', (_e, id: string, token: string) => {
+    const native = async () => nativeCamera(String(id)).ptz(0, 0, 0)
+    const onvif = () => ptzStop(String(id), String(token))
+    return sendPtz(String(id), 'stop', isNativeOnly(String(id)) ? native : onvif, native)
+  })
+  ipcMain.handle('presets:list', (_e, id: string) => getPlayerPresets(String(id)))
+  ipcMain.handle('presets:save', (_e, id: string, token: string, name: string) =>
+    queuePtz(String(id), () => {
+      assertCanSavePresets(String(id))
+      return savePosition(presetCamera(String(id), String(token)), presetStore(String(id)), String(name))
+    }),
+  )
+  ipcMain.handle('presets:goTo', (_e, id: string, token: string, preset: string) =>
+    queuePtz(String(id), () =>
+      goToPosition(presetCamera(String(id), String(token)), presetStore(String(id)), String(preset)),
     ),
   )
-  ipcMain.handle('ptz:stop', (_e, id: string, token: string) =>
-    sendPtz(
-      String(id),
-      'stop',
-      () => ptzStop(String(id), String(token)),
-      () => nativePtz(String(id), 0, 0, 0),
+  ipcMain.handle('presets:remove', (_e, id: string, token: string, preset: string) =>
+    queuePtz(String(id), () =>
+      removePosition(presetCamera(String(id), String(token)), presetStore(String(id)), String(preset)),
     ),
+  )
+  ipcMain.handle('settings:read', async (_e, id: string) => readSettings(nativeCamera(String(id)).config))
+  ipcMain.handle('settings:change', async (_e, id: string, key: string, value: string) =>
+    changeSetting(nativeCamera(String(id)).config, String(key), String(value)),
   )
   ipcMain.handle('clip:save', (e, buffers: unknown, audio: unknown) => {
     const win = BrowserWindow.fromWebContents(e.sender)
@@ -180,13 +288,24 @@ function registerIpc(): void {
     return saveClip(win, buffers, audio)
   })
   ipcMain.handle('capture:save', (_e, name: unknown, dataUrl: unknown) => saveCapture(name, dataUrl))
+  ipcMain.handle('capture:openFolder', () => openCapturesFolder())
 }
 
 // Fixa: sem isto a pasta seguiria o nome do app e os players salvos se perderiam.
 app.setPath('userData', path.join(app.getPath('appData'), 'UattsVMS'))
 
+// Duas cópias abertas disputariam o go2rtc e o arquivo de câmeras.
+if (!app.requestSingleInstanceLock()) app.exit()
+
+app.on('second-instance', () => {
+  const [win] = BrowserWindow.getAllWindows()
+  if (win?.isMinimized()) win.restore()
+  win?.focus()
+})
+
 app.whenReady().then(() => {
   registerIpc()
+  startUpdates()
   createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

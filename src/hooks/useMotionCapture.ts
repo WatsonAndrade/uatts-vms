@@ -2,10 +2,12 @@ import { type RefObject, useEffect, useRef, useState } from 'react'
 import { addCaptureEvent } from '../eventStore'
 import { type FaceCandidate, detectFaceCandidate, finalizeCapture } from '../faceDetector'
 import { api } from '../services/api'
+import { type SavedFace, isBetterFace, isWorthSaving } from '../yunet'
 
 const CAPTURE_COOLDOWN_MS = 15_000
 const ATTEMPTS = 10
 const ATTEMPT_DELAY_MS = 400
+const CLOSE_FACE_HEIGHT = 160
 // O desfoque varia de quadro a quadro: depois do primeiro rosto, procura um mais nítido.
 const REFINE_ATTEMPTS = 3
 const REFINE_DELAY_MS = 150
@@ -40,7 +42,7 @@ export function useMotionCapture(
   const motionActive = cameraMotion ?? imageMotion
   const [lastCapture, setLastCapture] = useState<string | null>(null)
   const [motionMarkers, setMotionMarkers] = useState<number[]>([])
-  const lastCaptureAt = useRef(0)
+  const lastSaved = useRef<SavedFace>({ at: 0, faceHeight: 0 })
   const wasActive = useRef(false)
 
   useEffect(() => {
@@ -96,52 +98,58 @@ export function useMotionCapture(
     const now = Date.now()
     setMotionMarkers((prev) => [...prev, now].filter((t) => now - t < MARKER_WINDOW_MS))
 
-    if (now - lastCaptureAt.current < CAPTURE_COOLDOWN_MS) return
+    const savedRecently = () => Date.now() - lastSaved.current.at < CAPTURE_COOLDOWN_MS
+    if (savedRecently() && lastSaved.current.faceHeight >= CLOSE_FACE_HEIGHT) return
 
     let cancelled = false
-    const run = async () => {
+    const tryFace = async <T extends FaceCandidate | null>(best: T): Promise<FaceCandidate | T> => {
+      const video = videoRef.current
+      const candidate = video ? await detectFaceCandidate(video).catch(() => null) : null
+      if (!candidate || !best) return candidate ?? best
+      const [winner, loser] = isBetterFace(candidate, best) ? [candidate, best] : [best, candidate]
+      loser.image.close()
+      return winner
+    }
+
+    const findFace = async (): Promise<FaceCandidate | null> => {
       let best: FaceCandidate | null = null
+      // Quem está longe ainda pode se aproximar: só para antes se o rosto já estiver perto.
       for (let i = 0; i < ATTEMPTS && !cancelled; i++) {
-        const video = videoRef.current
-        const candidate = video ? await detectFaceCandidate(video).catch(() => null) : null
-        if (candidate) {
-          best = candidate
-          break
-        }
+        best = await tryFace(best)
+        if (best && best.faceHeight >= CLOSE_FACE_HEIGHT) break
         await delay(ATTEMPT_DELAY_MS)
       }
-      if (!best) return
-
-      for (let j = 0; j < REFINE_ATTEMPTS && !cancelled; j++) {
+      if (!best) return null
+      for (let i = 0; i < REFINE_ATTEMPTS && !cancelled; i++) {
         await delay(REFINE_DELAY_MS)
-        const video = videoRef.current
-        const candidate = video ? await detectFaceCandidate(video).catch(() => null) : null
-        if (!candidate) continue
-        if (candidate.sharpness > best.sharpness) {
-          best.image.close()
-          best = candidate
-        } else {
-          candidate.image.close()
-        }
+        best = await tryFace(best)
       }
-      if (cancelled) {
-        best.image.close()
-        return
-      }
+      return best
+    }
 
-      lastCaptureAt.current = Date.now()
+    const save = async (face: FaceCandidate) => {
+      lastSaved.current = { at: Date.now(), faceHeight: face.faceHeight }
       const name = `pessoa-${new Date().toISOString().replace(/[:.]/g, '-')}.png`
       try {
-        const dataUrl = await finalizeCapture(best)
+        const dataUrl = await finalizeCapture(face)
         const path = await api.saveCapture(name, dataUrl)
-        if (!cancelled) {
-          setLastCapture(path)
-          addCaptureEvent({ cameraId: sessionId, cameraName, time: Date.now(), thumbnail: dataUrl })
-          setTimeout(() => setLastCapture(null), 6000)
-        }
+        addCaptureEvent({ cameraId: sessionId, cameraName, time: Date.now(), thumbnail: dataUrl })
+        setLastCapture(path)
+        setTimeout(() => setLastCapture(null), 6000)
       } catch {
         // tenta de novo no próximo movimento
       }
+    }
+
+    const run = async () => {
+      do {
+        const since = Date.now() - CAPTURE_COOLDOWN_MS
+        const face = await findFace()
+        if (!face) continue
+        // Salva mesmo que o movimento já tenha acabado: o rosto encontrado não pode se perder.
+        if (isWorthSaving(face, lastSaved.current, since)) await save(face)
+        else face.image.close()
+      } while (!cancelled && savedRecently() && lastSaved.current.faceHeight < CLOSE_FACE_HEIGHT)
     }
     void run()
     return () => {

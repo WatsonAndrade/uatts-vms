@@ -1,7 +1,9 @@
 import { app, safeStorage } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
+import { type CameraIdentity, canSavePresets, type Device, identityOf, presetsOf, withAlias, withDevice } from './identity'
 import { isSessionId } from './onvif'
+import type { Preset } from './presets'
 
 interface SavedPlayer {
   id: string
@@ -15,6 +17,11 @@ interface SavedPlayer {
   /** Criptografada pelo safeStorage, em base64. */
   passEnc: string | null
   serial?: string
+  deviceName?: string
+  alias?: string
+  aliasOwner?: string
+  presets?: Preset[]
+  presetsSerial?: string
 }
 
 export interface PlayerSummary {
@@ -26,6 +33,7 @@ export interface PlayerSummary {
   width: number
   height: number
   hasPassword: boolean
+  identity: CameraIdentity
 }
 
 const MIN_SIZE = 200
@@ -80,6 +88,7 @@ export function listPlayers(): PlayerSummary[] {
     width: p.width ?? 0,
     height: p.height ?? 0,
     hasPassword: p.passEnc !== null,
+    identity: identityOf(p),
   }))
 }
 
@@ -98,6 +107,12 @@ export function savePlayer(input: PlayerInput): void {
     height: prev?.height ?? 0,
     passEnc: input.pass ? encrypt(input.pass) : (prev?.passEnc ?? null),
     serial: input.serial,
+    deviceName: input.serial ? prev?.deviceName : undefined,
+    alias: prev?.alias,
+    aliasOwner: prev?.aliasOwner,
+    // Sem número de série, IP novo pode ser outra câmera.
+    presets: prev?.presetsSerial || prev?.host === input.host ? prev?.presets : undefined,
+    presetsSerial: prev?.presetsSerial,
   }
   if (index >= 0) players[index] = next
   else players.push(next)
@@ -125,15 +140,42 @@ export function getSavedSerial(id: string): string | undefined {
   return read().find((p) => p.id === id)?.serial
 }
 
+export function findPlayerBySerial(serial: string): string | undefined {
+  return serial ? read().find((p) => p.serial === serial)?.id : undefined
+}
+
+export function getPlayerPresets(id: string): Preset[] {
+  assertId(id)
+  const player = read().find((p) => p.id === id)
+  return player ? presetsOf(player) : []
+}
+
+export function assertCanSavePresets(id: string): void {
+  const player = read().find((p) => p.id === id)
+  if (player && !canSavePresets(player)) throw new Error('Ainda não reconheci esta câmera. Tente salvar de novo em instantes.')
+}
+
+export function setPlayerPresets(id: string, presets: Preset[]): void {
+  assertId(id)
+  write(read().map((p) => (p.id === id ? { ...p, presets, presetsSerial: p.serial } : p)))
+}
+
 export function setPlayerHost(id: string, host: string): void {
   assertId(id)
   write(read().map((p) => (p.id === id ? { ...p, host } : p)))
 }
 
 // Ignora a resposta se o player mudou de endereço enquanto a busca rodava.
-export function setPlayerSerial(id: string, host: string, serial: string): void {
+export function setPlayerDevice(id: string, host: string, device: Device): void {
   assertId(id)
-  write(read().map((p) => (p.id === id && p.host === host ? { ...p, serial } : p)))
+  write(read().map((p) => (p.id === id && p.host === host ? withDevice(p, device) : p)))
+}
+
+export function setPlayerAlias(id: string, alias: string): void {
+  assertId(id)
+  const players = read()
+  if (!players.some((p) => p.id === id)) throw new Error('Conecte a câmera antes de renomear')
+  write(players.map((p) => (p.id === id ? withAlias(p, alias) : p)))
 }
 
 export function setPlayerProfile(id: string, profileToken: string): void {

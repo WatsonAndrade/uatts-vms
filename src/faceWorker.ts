@@ -1,14 +1,17 @@
 /// <reference types="vite/client" />
-// Num worker porque a primeira detecção compila shaders por alguns segundos e travaria a tela.
+// Num worker porque detectar e ampliar o rosto travaria a tela.
 import * as tf from '@tensorflow/tfjs'
-import * as blazeface from '@tensorflow-models/blazeface'
+import * as ort from 'onnxruntime-web/wasm'
 import Upscaler from 'upscaler'
 import type { FaceCandidate, FaceReply, FaceRequest } from './faceDetector'
+import { type FaceBox, MAX_STRIDE, decodeFaces, toModelInput } from './yunet'
 
 // No build o worker fica em assets/, ao lado de models/.
 const MODELS_URL = new URL(import.meta.env.DEV ? '/models/' : '../models/', self.location.href).href
 
-let modelPromise: Promise<blazeface.BlazeFaceModel> | null = null
+ort.env.wasm.numThreads = 1 // mais que isso exige isolamento de origem, que o app não usa
+
+let detectorPromise: Promise<ort.InferenceSession> | null = null
 let upscaler: InstanceType<typeof Upscaler> | null = null
 
 // O modelo é descrito aqui porque '@upscalerjs/esrgan-slim/2x' sempre busca na CDN, mesmo com cópia local.
@@ -30,16 +33,21 @@ function getUpscaler(): InstanceType<typeof Upscaler> {
 // Acima disso leva vários segundos e não melhora o recorte.
 const UPSCALE_MAX_DIM = 500
 
-// Modelo local: o padrão da biblioteca baixa da internet, e o CSP bloqueia.
-function loadModel(): Promise<blazeface.BlazeFaceModel> {
-  if (!modelPromise) {
-    modelPromise = blazeface.load({ modelUrl: `${MODELS_URL}blazeface/model.json` }).catch((error: unknown) => {
-      modelPromise = null
+function loadDetector(): Promise<ort.InferenceSession> {
+  if (!detectorPromise) {
+    const url = `${MODELS_URL}yunet/face_detection_yunet_2026may.onnx`
+    detectorPromise = ort.InferenceSession.create(url).catch((error: unknown) => {
+      detectorPromise = null
       throw error
     })
   }
-  return modelPromise
+  return detectorPromise
 }
+
+// Imagens maiores são reduzidas: o tempo cresce com a área.
+const MAX_INPUT_DIM = 1920
+// Menor que isso não dá para reconhecer ninguém na foto.
+const MIN_FACE_HEIGHT = 30
 
 const PADDING = 0.6 // margem ao redor do rosto, proporcional ao tamanho dele
 const SHARPNESS_SAMPLE_SIZE = 64
@@ -75,36 +83,39 @@ function sharpnessScore(source: OffscreenCanvas): number {
   return sumSq / count - mean * mean
 }
 
+async function findFaces(frame: ImageBitmap): Promise<FaceBox[]> {
+  const detector = await loadDetector()
+  const scale = Math.min(1, MAX_INPUT_DIM / Math.max(frame.width, frame.height))
+  const width = Math.ceil((frame.width * scale) / MAX_STRIDE) * MAX_STRIDE
+  const height = Math.ceil((frame.height * scale) / MAX_STRIDE) * MAX_STRIDE
+  const ctx = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true })
+  if (!ctx) return []
+  ctx.drawImage(frame, 0, 0, frame.width * scale, frame.height * scale)
+  const input = toModelInput(ctx.getImageData(0, 0, width, height).data)
+  const results = await detector.run({ input: new ort.Tensor('float32', input, [1, 3, height, width]) })
+  const outputs = Object.fromEntries(
+    Object.entries(results).map(([name, tensor]) => [name, tensor.data as Float32Array]),
+  )
+  return decodeFaces(outputs, width).map((face) => ({
+    score: face.score,
+    x: face.x / scale,
+    y: face.y / scale,
+    width: face.width / scale,
+    height: face.height / scale,
+  }))
+}
+
 async function detect(frame: ImageBitmap): Promise<FaceCandidate | null> {
-  const model = await loadModel()
-  const pixels = tf.browser.fromPixels(frame)
-  const predictions = await model.estimateFaces(pixels, false).finally(() => pixels.dispose())
-  if (predictions.length === 0) return null
-
   // O maior rosto é o mais perto da câmera.
-  let best = predictions[0]
-  let bestArea = 0
-  for (const p of predictions) {
-    const [x1, y1] = p.topLeft as [number, number]
-    const [x2, y2] = p.bottomRight as [number, number]
-    const area = Math.abs(x2 - x1) * Math.abs(y2 - y1)
-    if (area > bestArea) {
-      bestArea = area
-      best = p
-    }
-  }
+  const [face] = (await findFaces(frame)).sort((a, b) => b.width * b.height - a.width * a.height)
+  if (!face || face.height < MIN_FACE_HEIGHT) return null
 
-  const [x1, y1] = best.topLeft as [number, number]
-  const [x2, y2] = best.bottomRight as [number, number]
-  const w = x2 - x1
-  const h = y2 - y1
-  const padX = w * PADDING
-  const padY = h * PADDING
-
-  const cropX = Math.max(0, x1 - padX)
-  const cropY = Math.max(0, y1 - padY)
-  const cropW = Math.min(frame.width - cropX, w + padX * 2)
-  const cropH = Math.min(frame.height - cropY, h + padY * 2)
+  const padX = face.width * PADDING
+  const padY = face.height * PADDING
+  const cropX = Math.max(0, face.x - padX)
+  const cropY = Math.max(0, face.y - padY)
+  const cropW = Math.min(frame.width - cropX, face.width + padX * 2)
+  const cropH = Math.min(frame.height - cropY, face.height + padY * 2)
   if (cropW < 1 || cropH < 1) return null
 
   const canvas = new OffscreenCanvas(cropW, cropH)
@@ -113,7 +124,7 @@ async function detect(frame: ImageBitmap): Promise<FaceCandidate | null> {
   ctx.drawImage(frame, cropX, cropY, cropW, cropH, 0, 0, cropW, cropH)
 
   const sharpness = sharpnessScore(canvas)
-  return { image: canvas.transferToImageBitmap(), sharpness }
+  return { image: canvas.transferToImageBitmap(), faceHeight: face.height, sharpness }
 }
 
 // Super-resolução em vez de filtro de nitidez, que amplificava o ruído do sensor.

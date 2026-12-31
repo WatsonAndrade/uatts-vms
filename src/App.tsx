@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { CameraTile } from './components/CameraTile'
 import { EventsPanel } from './components/EventsPanel'
+import { UpdateButton, VersionInfo } from './components/UpdateControls'
 import { useCaptureEvents } from './eventStore'
+import { useUpdate } from './hooks/useUpdate'
 import { api } from './services/api'
-import type { Adapter, FoundCamera } from './types'
+import { findOpenPlayer } from './openCameras'
+import type { Adapter, CameraIdentity, FoundCamera } from './types'
 
 interface TileSeed {
   key: string
@@ -14,6 +17,7 @@ interface TileSeed {
   width: number
   height: number
   autoConnect: boolean
+  identity: CameraIdentity
 }
 
 const emptySeed = (host = '', port = 8899): TileSeed => ({
@@ -25,6 +29,7 @@ const emptySeed = (host = '', port = 8899): TileSeed => ({
   width: 0,
   height: 0,
   autoConnect: false,
+  identity: { alias: '', deviceName: '', serial: '' },
 })
 
 function cameraLabel(c: FoundCamera): string {
@@ -90,6 +95,12 @@ function loadLayout(): LayoutId {
   }
 }
 
+function showPlayer(key: string): void {
+  const tile = document.getElementById(`player-${key}`)
+  tile?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  tile?.animate([{ outline: '3px solid #4f8cff' }, { outline: '3px solid transparent' }], 1800)
+}
+
 export default function App() {
   const [layout, setLayout] = useState<LayoutId>(loadLayout)
   const changeLayout = (id: LayoutId) => {
@@ -110,6 +121,7 @@ export default function App() {
   const [error, setError] = useState('')
   const [eventsOpen, setEventsOpen] = useState(false)
   const events = useCaptureEvents()
+  const update = useUpdate()
   const seenCount = useRef(0)
   const unseen = eventsOpen ? 0 : events.length - seenCount.current
   const toggleEvents = () => {
@@ -135,6 +147,7 @@ export default function App() {
                 width: p.width,
                 height: p.height,
                 autoConnect: p.hasPassword,
+                identity: p.identity,
               }))
             : [emptySeed()],
         )
@@ -171,10 +184,20 @@ export default function App() {
   const addTile = (host = '', port = 8899) =>
     setTiles((list) => [...(list ?? []), emptySeed(host, port)])
 
+  const setTileHost = (key: string, host: string) =>
+    setTiles((list) => (list ?? []).map((t) => (t.key === key ? { ...t, host } : t)))
+
+  const setTileIdentity = (key: string, identity: CameraIdentity) =>
+    setTiles((list) => (list ?? []).map((t) => (t.key === key ? { ...t, identity } : t)))
+
+  useEffect(() => api.onCameraIdentity(setTileIdentity), [])
+
   const removeTile = (key: string) => {
     api.removePlayer(key).catch((e: Error) => setError(e.message))
     setTiles((list) => (list ?? []).filter((t) => t.key !== key))
   }
+
+  const openPlayers = (tiles ?? []).map((t) => ({ key: t.key, host: t.host, serial: t.identity.serial }))
 
   return (
     <div className={sidebarOpen ? 'app' : 'app closed'}>
@@ -196,18 +219,27 @@ export default function App() {
         </button>
         {scanned && !busy && found.length === 0 && <p>Nenhuma câmera encontrada nesta rede.</p>}
         <ul>
-          {found.map((c) => (
-            <li key={c.host}>
-              <button title="Abrir em um novo player" onClick={() => addTile(c.host, c.port)}>
-                {cameraLabel(c)}
-              </button>
-            </li>
-          ))}
+          {found.map((c) => {
+            const openKey = findOpenPlayer(c, openPlayers)
+            const alias = tiles?.find((t) => t.key === openKey)?.identity.alias
+            return (
+              <li key={c.host}>
+                <button
+                  title={openKey ? 'Mostrar o player desta câmera' : 'Abrir em um novo player'}
+                  onClick={() => (openKey ? showPlayer(openKey) : addTile(c.host, c.port))}
+                >
+                  {cameraLabel(c)}
+                  {openKey && <span className="already-open">✓ Já está na tela{alias && ` como “${alias}”`}</span>}
+                </button>
+              </li>
+            )
+          })}
         </ul>
 
         <h2>Manual</h2>
         <button onClick={() => addTile()}>+ Player vazio</button>
         {error && <p className="error">{error}</p>}
+        {update && <VersionInfo update={update} />}
       </aside>
       )}
 
@@ -219,6 +251,7 @@ export default function App() {
           <span className="count">{tiles?.length ?? 0} player(es)</span>
           {!sidebarOpen && error && <span className="error">{error}</span>}
           <span className="spacer" />
+          {update && <UpdateButton update={update} />}
           <button className={eventsOpen ? 'tool active' : 'tool'} title="Eventos recentes" onClick={toggleEvents}>
             Eventos
             {unseen > 0 && <span className="tool-badge">{unseen}</span>}
@@ -252,6 +285,11 @@ export default function App() {
               initialHeight={t.height}
               autoConnect={t.autoConnect}
               freeSize={layout === 'free'}
+              findOther={(host) => findOpenPlayer({ host }, openPlayers, t.key)}
+              onShowOther={showPlayer}
+              identity={t.identity}
+              onRenamed={(identity) => setTileIdentity(t.key, identity)}
+              onHostChange={(host) => setTileHost(t.key, host)}
               onClose={() => removeTile(t.key)}
             />
           ))}

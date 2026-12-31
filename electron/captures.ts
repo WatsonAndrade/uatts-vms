@@ -1,4 +1,4 @@
-import { app } from 'electron'
+import { app, shell } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -23,4 +23,9 @@ export function saveCapture(name: unknown, dataUrl: unknown): string {
   const file = path.join(folder(), name)
   fs.writeFileSync(file, buffer)
   return file
+}
+
+export async function openCapturesFolder(): Promise<void> {
+  const error = await shell.openPath(folder())
+  if (error) throw new Error('Não foi possível abrir a pasta das fotos')
 }

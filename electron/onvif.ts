@@ -19,8 +19,10 @@ const credentials = new Map<string, { user: string; pass: string }>()
 
 const HOST_RE = /^[a-zA-Z0-9.\-]{1,253}$/
 
+export const isHost = (value: string): boolean => HOST_RE.test(value)
+
 function assertHostPort(host: string, port: number): void {
-  if (!HOST_RE.test(host)) throw new Error('Host inválido')
+  if (!isHost(host)) throw new Error('Host inválido')
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Porta inválida')
 }
 
@@ -151,6 +153,27 @@ export async function ptzMove(
 export async function ptzStop(id: string, profileToken: string): Promise<void> {
   const cam = getSession(id)
   await promisify((cb) => cam.stop({ panTilt: true, zoom: true, profileToken }, cb))
+}
+
+// O nome vai gerado porque a biblioteca o coloca no XML sem escapar.
+export async function savePtzPreset(id: string, profileToken: string): Promise<string> {
+  const cam = getSession(id)
+  const presetName = `uatts-${Date.now()}`
+  await promisify((cb) => cam.setPreset({ profileToken, presetName }, cb))
+  const presets = await promisify<Record<string, string | number>>((cb) => cam.getPresets({ profileToken }, cb))
+  const token = presets[presetName]
+  if (token === undefined) throw new Error('A câmera não salvou a posição')
+  return String(token)
+}
+
+export async function goToPtzPreset(id: string, profileToken: string, preset: string): Promise<void> {
+  const cam = getSession(id)
+  await promisify((cb) => cam.gotoPreset({ profileToken, preset }, cb))
+}
+
+export async function removePtzPreset(id: string, profileToken: string, presetToken: string): Promise<void> {
+  const cam = getSession(id)
+  await promisify((cb) => cam.removePreset({ profileToken, presetToken }, cb))
 }
 
 export function disconnectCamera(id: string): void {
