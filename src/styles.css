@@ -654,6 +654,8 @@ button:disabled { opacity: 0.4; cursor: default; }
   background: rgba(11, 13, 18, 0.82);
   font-size: 0.82rem;
 }
+/* O aviso do Seguir pessoa fica no mesmo canto. */
+.video:has(.follow-status) .zoom-reset { top: 80px; }
 
 .error { color: var(--danger); margin: 0; font-size: 0.85rem; }
 
