@@ -1,18 +1,29 @@
-import type { FaceQuality } from './yunet'
+import type { PersonBox } from './person'
+import type { FaceBox, FaceQuality } from './yunet'
+
+export type Area = Omit<FaceBox, 'score'>
 
 export interface FaceCandidate extends FaceQuality {
+  /** Quadro inteiro da câmera. */
   image: ImageBitmap
+  /** Onde está o rosto, com margem. */
+  area: Area
 }
 
-export interface FaceRequest {
-  id: number
-  task: 'detect' | 'upscale'
-  image: ImageBitmap
+export interface Photo {
+  photo: Blob
+  /** Só o rosto, se houver, para a lista de eventos. */
+  thumbnail: Blob
 }
+
+type FaceTask = { task: 'detect' } | { task: 'people' } | { task: 'photo'; area: Area }
+
+export type FaceRequest = FaceTask & { id: number; image: ImageBitmap }
 
 export type FaceReply =
   | { id: number; candidate: FaceCandidate | null }
-  | { id: number; image: ImageBitmap }
+  | { id: number; people: PersonBox[] }
+  | { id: number; photo: Photo }
   | { id: number; error: string }
 
 interface Pending {
@@ -44,32 +55,35 @@ function getWorker(): Worker {
   return created
 }
 
-function ask(task: FaceRequest['task'], image: ImageBitmap): Promise<FaceReply> {
+function ask(task: FaceTask, image: ImageBitmap): Promise<FaceReply> {
   return new Promise((resolve, reject) => {
     const id = nextId++
     pending.set(id, { resolve, reject })
-    const request: FaceRequest = { id, task, image }
+    const request: FaceRequest = { ...task, id, image }
     getWorker().postMessage(request, [image])
   })
 }
 
-function toDataUrl(image: ImageBitmap): string {
-  const canvas = document.createElement('canvas')
-  canvas.width = image.width
-  canvas.height = image.height
-  canvas.getContext('2d')?.drawImage(image, 0, 0)
-  image.close()
-  return canvas.toDataURL('image/png')
-}
-
 export async function detectFaceCandidate(video: HTMLVideoElement): Promise<FaceCandidate | null> {
   if (!video.videoWidth || !video.videoHeight) return null
-  const reply = await ask('detect', await createImageBitmap(video))
+  const reply = await ask({ task: 'detect' }, await createImageBitmap(video))
   return 'candidate' in reply ? reply.candidate : null
 }
 
-export async function finalizeCapture(candidate: FaceCandidate): Promise<string> {
-  const reply = await ask('upscale', candidate.image)
-  if (!('image' in reply)) throw new Error('Resposta inesperada do detector de rosto')
-  return toDataUrl(reply.image)
+export async function detectPeople(video: HTMLVideoElement): Promise<PersonBox[]> {
+  const reply = await ask({ task: 'people' }, await createImageBitmap(video))
+  return 'people' in reply ? reply.people : []
+}
+
+/** O quadro atual, sem procurar rosto. */
+export async function captureScene(video: HTMLVideoElement): Promise<FaceCandidate> {
+  const image = await createImageBitmap(video)
+  const area = { x: 0, y: 0, width: image.width, height: image.height }
+  return { image, area, faceHeight: 0, sharpness: 0 }
+}
+
+export async function takePhoto({ image, area }: FaceCandidate): Promise<Photo> {
+  const reply = await ask({ task: 'photo', area }, image)
+  if (!('photo' in reply)) throw new Error('Resposta inesperada do detector de rosto')
+  return reply.photo
 }

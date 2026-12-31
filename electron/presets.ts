@@ -7,6 +7,8 @@ export interface Preset {
 
 interface PresetCamera {
   isNativeReady: () => boolean
+  /** Falso quando a câmera entrou só pelo protocolo nativo. */
+  hasOnvif: () => boolean
   native: (action: PresetAction, slot: number) => Promise<void>
   onvif: {
     /** Devolve o identificador que a câmera deu à posição. */
@@ -55,6 +57,9 @@ export async function savePosition(camera: PresetCamera, store: PresetStore, nam
 export async function goToPosition(camera: PresetCamera, store: PresetStore, token: string): Promise<void> {
   const preset = findPreset(store, token)
   const slot = nativeSlot(preset.token)
+  if (slot === null && !camera.hasOnvif()) {
+    throw new Error(`"${preset.name}" foi salva por outra porta da câmera. Aponte a câmera e salve a posição de novo.`)
+  }
   await (slot === null ? camera.onvif.goTo(preset.token) : camera.native('GotoPreset', slot))
 }
 

@@ -12,8 +12,17 @@ const REPLY_TIMEOUT_MS = 2000
 const STOP_RETRY_MS = 1000
 // Cobre os 30 s que a conexão nativa pode levar para voltar: sem o "parar", a câmera gira até o fim do curso.
 const STOP_ATTEMPTS = 35
+export const MAX_NUDGE_MS = 1500
+// Câmera fora do ar não pode segurar o fechamento do app.
+const END_TIMEOUT_MS = 3000
+
+interface Nudge {
+  finishEarly: () => void
+  done: Promise<void>
+}
 
 const lanes = new Map<string, Lane>()
+const nudges = new Map<string, Nudge>()
 
 const isDropped = (error: unknown) => error instanceof Error && DROPPED_RE.test(error.message)
 
@@ -86,6 +95,46 @@ export function sendPtz(id: string, action: 'move' | 'stop', onvif: Send, native
     .catch(explain)
   lane.queue = result.catch(() => undefined)
   return result
+}
+
+async function moveBriefly(id: string, move: Send, stop: Send, elapsed: Promise<unknown>): Promise<void> {
+  const moving = move()
+  const turn = laneOf(id).latest
+  try {
+    await moving
+    await elapsed
+  } finally {
+    // Se outro comando chegou, o movimento agora é dele. Num erro a câmera pode ter começado a girar.
+    if (laneOf(id).latest === turn) await stop()
+  }
+}
+
+/** Move por um instante. O "parar" sai daqui para não depender de a tela continuar aberta. */
+export async function nudgePtz(id: string, ms: number, move: Send, stop: Send): Promise<void> {
+  await endNudges(id)
+  let finishEarly = () => {}
+  const interrupted = new Promise<void>((resolve) => {
+    finishEarly = resolve
+  })
+  const done = moveBriefly(id, move, stop, Promise.race([delay(ms), interrupted]))
+  const nudge = { finishEarly, done }
+  nudges.set(id, nudge)
+  try {
+    await done
+  } finally {
+    if (nudges.get(id) === nudge) nudges.delete(id)
+  }
+}
+
+export const hasNudges = () => nudges.size > 0
+
+/** Encerra já os toques em andamento, de uma câmera ou de todas, e espera o "parar" sair. */
+export async function endNudges(id?: string): Promise<void> {
+  const pending = [...nudges].filter(([key]) => id === undefined || key === id)
+  if (pending.length === 0) return
+  pending.forEach(([, nudge]) => nudge.finishEarly())
+  await Promise.race([Promise.allSettled(pending.map(([, nudge]) => nudge.done)), delay(END_TIMEOUT_MS)])
+  for (const [key, nudge] of pending) if (nudges.get(key) === nudge) nudges.delete(key)
 }
 
 /** Na mesma fila dos movimentos, sem repetir se falhar. */

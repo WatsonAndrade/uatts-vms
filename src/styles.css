@@ -237,6 +237,21 @@ main { padding: 14px; display: flex; flex-direction: column; gap: 12px; min-heig
   letter-spacing: 0.04em;
 }
 
+.follow-status {
+  position: absolute;
+  top: 46px;
+  left: 10px;
+  z-index: 3;
+  padding: 3px 9px;
+  border-radius: 14px;
+  background: rgba(15, 17, 21, 0.85);
+  color: var(--muted);
+  font-size: 0.75rem;
+  pointer-events: none;
+}
+.follow-status.is-following { color: var(--ok); }
+.follow-status.is-stuck { color: var(--warn); }
+
 .face-toast {
   position: absolute;
   top: 46px;
@@ -489,6 +504,12 @@ main { padding: 14px; display: flex; flex-direction: column; gap: 12px; min-heig
 }
 
 /* Ajustes gravados na câmera */
+.follow-menu { display: grid; gap: 6px; padding: 6px 10px; font-size: 0.85rem; }
+.follow-menu label { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.follow-menu label:has(input) { flex-wrap: nowrap; }
+.follow-menu input { flex: none; width: auto; accent-color: var(--accent); }
+.follow-menu select { width: 100%; padding: 4px 6px; }
+
 .cam-settings {
   position: absolute;
   top: 46px;
@@ -513,6 +534,15 @@ main { padding: 14px; display: flex; flex-direction: column; gap: 12px; min-heig
 .cam-settings legend { padding: 0 0 6px; color: var(--muted); }
 .cam-settings label { display: grid; grid-template-columns: 1fr 150px; align-items: center; gap: 8px; }
 .cam-settings select { padding: 5px 8px; }
+.cam-settings .ruler { display: grid; gap: 4px; padding: 4px 0 8px; }
+.cam-settings .ruler label { grid-template-columns: 1fr auto; }
+.ruler output { font-variant-numeric: tabular-nums; }
+.ruler input { grid-column: 1 / -1; width: 100%; padding: 0; border: 0; background: none; accent-color: var(--accent); }
+.ruler-ends { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; font-size: 11px; line-height: 1.35; }
+.ruler-ends > span { display: grid; align-content: start; }
+.ruler-ends > span:last-child { text-align: right; }
+.ruler-good { color: var(--ok); }
+.ruler-bad { color: var(--warn); }
 .tile > .error { padding: 6px 12px; background: rgba(255, 93, 93, 0.08); }
 
 /* Controles */
@@ -713,8 +743,8 @@ button:disabled { opacity: 0.4; cursor: default; }
 
 .lightbox-card {
   position: relative;
-  max-width: min(90vw, 720px);
-  max-height: 85vh;
+  max-width: 94vw;
+  max-height: 94vh;
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -722,7 +752,7 @@ button:disabled { opacity: 0.4; cursor: default; }
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
 }
 
-.lightbox-card img { display: block; max-width: 100%; max-height: 70vh; object-fit: contain; background: #000; }
+.lightbox-card img { display: block; max-width: 100%; max-height: calc(94vh - 62px); object-fit: contain; background: #000; }
 
 .lightbox-info {
   display: flex;

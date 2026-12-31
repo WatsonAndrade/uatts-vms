@@ -18,6 +18,8 @@ const api = {
     ipcRenderer.invoke('stream:webrtc', id, token, offerSdp),
   ptzMove: (id: string, token: string, x: number, y: number, zoom: number) =>
     ipcRenderer.invoke('ptz:move', id, token, x, y, zoom),
+  ptzNudge: (id: string, token: string, x: number, y: number, ms: number) =>
+    ipcRenderer.invoke('ptz:nudge', id, token, x, y, ms),
   ptzStop: (id: string, token: string) => ipcRenderer.invoke('ptz:stop', id, token),
   presets: (id: string) => ipcRenderer.invoke('presets:list', id),
   savePreset: (id: string, token: string, name: string) => ipcRenderer.invoke('presets:save', id, token, name),
@@ -29,7 +31,7 @@ const api = {
   changeCameraSetting: (id: string, key: string, value: string) =>
     ipcRenderer.invoke('settings:change', id, key, value),
   saveClip: (buffers: ArrayBuffer[], audio: boolean) => ipcRenderer.invoke('clip:save', buffers, audio),
-  saveCapture: (name: string, dataUrl: string) => ipcRenderer.invoke('capture:save', name, dataUrl),
+  saveCapture: (name: string, jpeg: ArrayBuffer) => ipcRenderer.invoke('capture:save', name, jpeg),
   openCapturesFolder: () => ipcRenderer.invoke('capture:openFolder'),
   onCameraAlarm: (callback: (id: string, state: unknown) => void) => {
     const handler = (_e: unknown, id: string, state: unknown) => callback(id, state)

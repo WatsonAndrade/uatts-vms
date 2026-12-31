@@ -20,13 +20,7 @@
     "electron-updater": "^6.8.11",
     "onvif": "^0.7.4"
   },
-  "overrides": {
-    "upscaler": {
-      "@tensorflow/tfjs": "$@tensorflow/tfjs"
-    }
-  },
   "devDependencies": {
-    "@tensorflow/tfjs": "^4.22.0",
     "@types/node": "^22.10.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
@@ -39,7 +33,6 @@
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "typescript": "^5.7.0",
-    "upscaler": "^1.0.0",
     "vite": "^6.0.0",
     "wait-on": "^8.0.1"
   },

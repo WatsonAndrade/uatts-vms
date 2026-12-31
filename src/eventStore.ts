@@ -5,6 +5,8 @@ export interface CaptureEvent {
   cameraId: string
   cameraName: string
   time: number
+  /** Endereços blob: das imagens. */
+  photo: string
   thumbnail: string
 }
 
@@ -13,8 +15,24 @@ let events: CaptureEvent[] = []
 const listeners = new Set<() => void>()
 
 // Só em memória: fechar o app esvazia a lista, mas as fotos continuam no disco.
-export function addCaptureEvent(event: Omit<CaptureEvent, 'id'>): void {
-  events = [{ id: crypto.randomUUID(), ...event }, ...events].slice(0, MAX_EVENTS)
+export function addCaptureEvent(
+  event: Omit<CaptureEvent, 'id' | 'photo' | 'thumbnail'>,
+  photo: Blob,
+  thumbnail: Blob,
+): void {
+  const added = {
+    ...event,
+    id: crypto.randomUUID(),
+    photo: URL.createObjectURL(photo),
+    thumbnail: URL.createObjectURL(thumbnail),
+  }
+  const all = [added, ...events]
+  events = all.slice(0, MAX_EVENTS)
+  // Sem isto as fotos que saíram da lista continuariam na memória.
+  all.slice(MAX_EVENTS).forEach((old) => {
+    URL.revokeObjectURL(old.photo)
+    URL.revokeObjectURL(old.thumbnail)
+  })
   listeners.forEach((l) => l())
 }
 

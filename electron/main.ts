@@ -40,7 +40,7 @@ import {
   removePtzPreset,
   savePtzPreset,
 } from './onvif'
-import { forgetPtz, queuePtz, sendPtz } from './ptz'
+import { MAX_NUDGE_MS, endNudges, forgetPtz, hasNudges, nudgePtz, queuePtz, sendPtz } from './ptz'
 import { createUpdates } from './updates'
 import { findDeviceByHost, findHostBySerial, listNearby } from './xmeye'
 
@@ -109,6 +109,7 @@ async function rememberDevice(id: string, host: string, page: WebContents): Prom
 
 const presetCamera = (id: string, token: string) => ({
   isNativeReady: () => isNativeOnly(id) || nativeCamera(id).isReady(),
+  hasOnvif: () => !isNativeOnly(id),
   native: async (action: PresetAction, slot: number) => nativeCamera(id).preset(action, slot),
   onvif: {
     save: () => savePtzPreset(id, token),
@@ -121,6 +122,18 @@ const presetStore = (id: string) => ({
   read: () => getPlayerPresets(id),
   write: (presets: Preset[]) => setPlayerPresets(id, presets),
 })
+
+let isQuitting = false
+
+function movePtz(id: string, token: string, x: number, y: number, zoom: number): Promise<void> {
+  const native = async () => nativeCamera(id).ptz(x, y, zoom)
+  return sendPtz(id, 'move', isNativeOnly(id) ? native : () => ptzMove(id, token, x, y, zoom), native)
+}
+
+function stopPtz(id: string, token: string): Promise<void> {
+  const native = async () => nativeCamera(id).ptz(0, 0, 0)
+  return sendPtz(id, 'stop', isNativeOnly(id) ? native : () => ptzStop(id, token), native)
+}
 
 const UPDATE_CHECK_MS = 6 * 60 * 60 * 1000
 
@@ -234,45 +247,55 @@ function registerIpc(): void {
   ipcMain.handle('players:setSize', (_e, id: string, width: number, height: number) =>
     setPlayerSize(String(id), Number(width), Number(height)),
   )
-  ipcMain.handle('players:remove', (_e, id: string) => {
+  ipcMain.handle('players:remove', async (_e, id: string) => {
     startTurn(String(id))
+    removePlayer(String(id))
+    await endNudges(String(id)) // antes de fechar a conexão, que leva o "parar"
     stopAlarms(String(id))
     forgetPtz(String(id))
-    removePlayer(String(id))
   })
   ipcMain.handle('camera:disconnect', async (_e, id: string, tokens: string[] = []) => {
     startTurn(String(id))
+    for (const token of tokens) await removeStream(streamName(String(id), String(token)))
+    // Sem espera daqui em diante: um toque novo perderia a conexão antes do "parar".
+    await endNudges(String(id))
     stopAlarms(String(id))
     forgetPtz(String(id))
-    for (const token of tokens) await removeStream(streamName(String(id), String(token)))
     disconnectCamera(String(id))
     disconnectNative(String(id))
   })
   ipcMain.handle('stream:webrtc', (_e, id: string, token: string, offerSdp: string) =>
     startWebrtc(String(id), String(token), offerSdp),
   )
-  ipcMain.handle('ptz:move', (_e, id: string, token: string, x: number, y: number, zoom: number) => {
-    const native = async () => nativeCamera(String(id)).ptz(Number(x), Number(y), Number(zoom))
-    const onvif = () => ptzMove(String(id), String(token), Number(x), Number(y), Number(zoom))
-    return sendPtz(String(id), 'move', isNativeOnly(String(id)) ? native : onvif, native)
-  })
-  ipcMain.handle('ptz:stop', (_e, id: string, token: string) => {
-    const native = async () => nativeCamera(String(id)).ptz(0, 0, 0)
-    const onvif = () => ptzStop(String(id), String(token))
-    return sendPtz(String(id), 'stop', isNativeOnly(String(id)) ? native : onvif, native)
+  ipcMain.handle('ptz:move', (_e, id: string, token: string, x: number, y: number, zoom: number) =>
+    movePtz(String(id), String(token), Number(x), Number(y), Number(zoom)),
+  )
+  ipcMain.handle('ptz:stop', (_e, id: string, token: string) => stopPtz(String(id), String(token)))
+  ipcMain.handle('ptz:nudge', (_e, id: string, token: string, x: number, y: number, ms: number) => {
+    if (!(Number(ms) > 0 && Number(ms) <= MAX_NUDGE_MS)) throw new Error('Movimento inválido')
+    if (isQuitting) return
+    return nudgePtz(
+      String(id),
+      Number(ms),
+      () => movePtz(String(id), String(token), Number(x), Number(y), 0),
+      () => stopPtz(String(id), String(token)),
+    )
   })
   ipcMain.handle('presets:list', (_e, id: string) => getPlayerPresets(String(id)))
-  ipcMain.handle('presets:save', (_e, id: string, token: string, name: string) =>
-    queuePtz(String(id), () => {
+  // O "parar" de um toque do app, chegando depois, interromperia a ida até a posição.
+  ipcMain.handle('presets:save', async (_e, id: string, token: string, name: string) => {
+    await endNudges(String(id))
+    return queuePtz(String(id), () => {
       assertCanSavePresets(String(id))
       return savePosition(presetCamera(String(id), String(token)), presetStore(String(id)), String(name))
-    }),
-  )
-  ipcMain.handle('presets:goTo', (_e, id: string, token: string, preset: string) =>
-    queuePtz(String(id), () =>
+    })
+  })
+  ipcMain.handle('presets:goTo', async (_e, id: string, token: string, preset: string) => {
+    await endNudges(String(id))
+    return queuePtz(String(id), () =>
       goToPosition(presetCamera(String(id), String(token)), presetStore(String(id)), String(preset)),
-    ),
-  )
+    )
+  })
   ipcMain.handle('presets:remove', (_e, id: string, token: string, preset: string) =>
     queuePtz(String(id), () =>
       removePosition(presetCamera(String(id), String(token)), presetStore(String(id)), String(preset)),
@@ -287,7 +310,7 @@ function registerIpc(): void {
     if (!win) throw new Error('Janela não encontrada')
     return saveClip(win, buffers, audio)
   })
-  ipcMain.handle('capture:save', (_e, name: unknown, dataUrl: unknown) => saveCapture(name, dataUrl))
+  ipcMain.handle('capture:save', (_e, name: unknown, jpeg: unknown) => saveCapture(name, jpeg))
   ipcMain.handle('capture:openFolder', () => openCapturesFolder())
 }
 
@@ -312,7 +335,15 @@ app.whenReady().then(() => {
   })
 })
 
-app.on('before-quit', stopGo2rtc)
+app.on('before-quit', (event) => {
+  isQuitting = true
+  if (!hasNudges()) {
+    stopGo2rtc()
+    return
+  }
+  event.preventDefault()
+  void endNudges().finally(() => app.quit())
+})
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()

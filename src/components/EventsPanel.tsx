@@ -34,7 +34,7 @@ export function EventsPanel({ onClose }: Props) {
         </button>
       </div>
       <div className="events-strip">
-        {events.length === 0 && <p className="muted events-empty">Nenhum rosto capturado ainda.</p>}
+        {events.length === 0 && <p className="muted events-empty">Nenhuma foto ainda.</p>}
         {events.map((e) => (
           <button key={e.id} className="event-card" onClick={() => setOpen(e)}>
             <img src={e.thumbnail} alt="" />
@@ -49,7 +49,7 @@ export function EventsPanel({ onClose }: Props) {
       {open && (
         <div className="lightbox" onClick={() => setOpen(null)}>
           <div className="lightbox-card" onClick={(e) => e.stopPropagation()}>
-            <img src={open.thumbnail} alt="" />
+            <img src={open.photo} alt="" />
             <div className="lightbox-info">
               <strong>{open.cameraName}</strong>
               <span>{new Date(open.time).toLocaleString('pt-BR')}</span>

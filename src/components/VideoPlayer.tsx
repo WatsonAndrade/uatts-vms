@@ -1,10 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLiveStream } from '../hooks/useLiveStream'
+import { useFollowPerson } from '../hooks/useFollowPerson'
 import { useMotionCapture } from '../hooks/useMotionCapture'
 import { SEGMENT_SECONDS, useRollingRecorder } from '../hooks/useRollingRecorder'
+import type { FollowSettings, FollowStatus } from '../follow'
 import { api } from '../services/api'
 import { DvrBar } from './DvrBar'
 import { ZoomView } from './ZoomView'
+
+const FOLLOW_LABELS: Record<FollowStatus, string> = {
+  searching: 'Seguir: procurando pessoa',
+  following: 'Seguindo pessoa',
+  paused: 'Seguir: pausado, você moveu a câmera',
+  stuck: 'Seguir: a câmera não se moveu',
+}
 
 interface Props {
   cameraId: string
@@ -14,6 +23,9 @@ interface Props {
   renewSession: () => Promise<void>
   /** Movimento avisado pela câmera; null = comparar a imagem. */
   cameraMotion: boolean | null
+  cameraPerson: boolean
+  follow: FollowSettings
+  onError: (message: string) => void
   onLive?: (live: boolean) => void
   onMotion?: (active: boolean) => void
   filter?: string
@@ -26,6 +38,9 @@ export function VideoPlayer({
   loginCount,
   renewSession,
   cameraMotion,
+  cameraPerson,
+  follow,
+  onError,
   onLive,
   onMotion,
   filter,
@@ -118,7 +133,14 @@ export function VideoPlayer({
     }
   }
 
-  const { motionActive, lastCapture, motionMarkers } = useMotionCapture(cameraId, cameraName, videoRef, cameraMotion)
+  const followStatus = useFollowPerson(cameraId, profileToken, videoRef, follow, onError)
+  const { motionActive, lastCapture, motionMarkers } = useMotionCapture(
+    cameraId,
+    cameraName,
+    videoRef,
+    cameraMotion,
+    cameraPerson || followStatus === 'following' || followStatus === 'stuck',
+  )
   useEffect(() => {
     onMotion?.(motionActive)
     return () => onMotion?.(false)
@@ -151,7 +173,8 @@ export function VideoPlayer({
         )}
       </ZoomView>
       {status && <p className="video-status">{status}</p>}
-      {lastCapture && <span className="face-toast">Rosto capturado</span>}
+      {followStatus && <span className={`follow-status is-${followStatus}`}>{FOLLOW_LABELS[followStatus]}</span>}
+      {lastCapture && <span className="face-toast">Foto salva</span>}
       {(stream || count > 0) && (
         <DvrBar
           total={total}

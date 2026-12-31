@@ -1,9 +1,8 @@
 /// <reference types="vite/client" />
-// Num worker porque detectar e ampliar o rosto travaria a tela.
-import * as tf from '@tensorflow/tfjs'
+// Num worker porque detectar o rosto e gerar a foto travaria a tela.
 import * as ort from 'onnxruntime-web/wasm'
-import Upscaler from 'upscaler'
-import type { FaceCandidate, FaceReply, FaceRequest } from './faceDetector'
+import type { Area, FaceCandidate, FaceReply, FaceRequest, Photo } from './faceDetector'
+import { PERSON_INPUT_SIZE, PERSON_PADDING, type PersonBox, decodePeople } from './person'
 import { type FaceBox, MAX_STRIDE, decodeFaces, toModelInput } from './yunet'
 
 // No build o worker fica em assets/, ao lado de models/.
@@ -11,37 +10,19 @@ const MODELS_URL = new URL(import.meta.env.DEV ? '/models/' : '../models/', self
 
 ort.env.wasm.numThreads = 1 // mais que isso exige isolamento de origem, que o app não usa
 
-let detectorPromise: Promise<ort.InferenceSession> | null = null
-let upscaler: InstanceType<typeof Upscaler> | null = null
+const FACE_MODEL = 'yunet/face_detection_yunet_2026may.onnx'
+const PERSON_MODEL = 'yolox/yolox_tiny.onnx'
+const models = new Map<string, Promise<ort.InferenceSession>>()
 
-// O modelo é descrito aqui porque '@upscalerjs/esrgan-slim/2x' sempre busca na CDN, mesmo com cópia local.
-function getUpscaler(): InstanceType<typeof Upscaler> {
-  if (!upscaler) {
-    upscaler = new Upscaler({
-      model: {
-        path: `${MODELS_URL}x2/model.json`,
-        scale: 2,
-        modelType: 'layers',
-        inputRange: [0, 255],
-        outputRange: [0, 255],
-      },
-    })
-  }
-  return upscaler
-}
-
-// Acima disso leva vários segundos e não melhora o recorte.
-const UPSCALE_MAX_DIM = 500
-
-function loadDetector(): Promise<ort.InferenceSession> {
-  if (!detectorPromise) {
-    const url = `${MODELS_URL}yunet/face_detection_yunet_2026may.onnx`
-    detectorPromise = ort.InferenceSession.create(url).catch((error: unknown) => {
-      detectorPromise = null
-      throw error
-    })
-  }
-  return detectorPromise
+function loadModel(path: string): Promise<ort.InferenceSession> {
+  const loaded = models.get(path)
+  if (loaded) return loaded
+  const loading = ort.InferenceSession.create(MODELS_URL + path).catch((error: unknown) => {
+    models.delete(path)
+    throw error
+  })
+  models.set(path, loading)
+  return loading
 }
 
 // Imagens maiores são reduzidas: o tempo cresce com a área.
@@ -51,13 +32,15 @@ const MIN_FACE_HEIGHT = 30
 
 const PADDING = 0.6 // margem ao redor do rosto, proporcional ao tamanho dele
 const SHARPNESS_SAMPLE_SIZE = 64
+const JPEG_QUALITY = 0.92
+const THUMBNAIL_WIDTH = 320
 
 // Variância do Laplaciano: cai quando há desfoque de movimento.
-function sharpnessScore(source: OffscreenCanvas): number {
+function sharpnessScore(frame: ImageBitmap, { x, y, width, height }: Area): number {
   const canvas = new OffscreenCanvas(SHARPNESS_SAMPLE_SIZE, SHARPNESS_SAMPLE_SIZE)
   const ctx = canvas.getContext('2d')
   if (!ctx) return 0
-  ctx.drawImage(source, 0, 0, SHARPNESS_SAMPLE_SIZE, SHARPNESS_SAMPLE_SIZE)
+  ctx.drawImage(frame, x, y, width, height, 0, 0, SHARPNESS_SAMPLE_SIZE, SHARPNESS_SAMPLE_SIZE)
   const { data } = ctx.getImageData(0, 0, SHARPNESS_SAMPLE_SIZE, SHARPNESS_SAMPLE_SIZE)
 
   const w = SHARPNESS_SAMPLE_SIZE
@@ -84,7 +67,7 @@ function sharpnessScore(source: OffscreenCanvas): number {
 }
 
 async function findFaces(frame: ImageBitmap): Promise<FaceBox[]> {
-  const detector = await loadDetector()
+  const detector = await loadModel(FACE_MODEL)
   const scale = Math.min(1, MAX_INPUT_DIM / Math.max(frame.width, frame.height))
   const width = Math.ceil((frame.width * scale) / MAX_STRIDE) * MAX_STRIDE
   const height = Math.ceil((frame.height * scale) / MAX_STRIDE) * MAX_STRIDE
@@ -105,61 +88,73 @@ async function findFaces(frame: ImageBitmap): Promise<FaceBox[]> {
   }))
 }
 
+async function findPeople(frame: ImageBitmap): Promise<PersonBox[]> {
+  const detector = await loadModel(PERSON_MODEL)
+  const size = PERSON_INPUT_SIZE
+  const scale = size / Math.max(frame.width, frame.height)
+  const ctx = new OffscreenCanvas(size, size).getContext('2d', { willReadFrequently: true })
+  if (!ctx) return []
+  ctx.fillStyle = PERSON_PADDING
+  ctx.fillRect(0, 0, size, size)
+  ctx.drawImage(frame, 0, 0, frame.width * scale, frame.height * scale)
+  const input = toModelInput(ctx.getImageData(0, 0, size, size).data)
+  const results = await detector.run({ [detector.inputNames[0]]: new ort.Tensor('float32', input, [1, 3, size, size]) })
+  return decodePeople(results[detector.outputNames[0]].data as Float32Array, scale)
+}
+
 async function detect(frame: ImageBitmap): Promise<FaceCandidate | null> {
   // O maior rosto é o mais perto da câmera.
   const [face] = (await findFaces(frame)).sort((a, b) => b.width * b.height - a.width * a.height)
   if (!face || face.height < MIN_FACE_HEIGHT) return null
 
-  const padX = face.width * PADDING
-  const padY = face.height * PADDING
-  const cropX = Math.max(0, face.x - padX)
-  const cropY = Math.max(0, face.y - padY)
-  const cropW = Math.min(frame.width - cropX, face.width + padX * 2)
-  const cropH = Math.min(frame.height - cropY, face.height + padY * 2)
-  if (cropW < 1 || cropH < 1) return null
-
-  const canvas = new OffscreenCanvas(cropW, cropH)
-  const ctx = canvas.getContext('2d')
-  if (!ctx) return null
-  ctx.drawImage(frame, cropX, cropY, cropW, cropH, 0, 0, cropW, cropH)
-
-  const sharpness = sharpnessScore(canvas)
-  return { image: canvas.transferToImageBitmap(), faceHeight: face.height, sharpness }
+  const area = withMargin(face, frame)
+  return { image: frame, area, faceHeight: face.height, sharpness: sharpnessScore(frame, area) }
 }
 
-// Super-resolução em vez de filtro de nitidez, que amplificava o ruído do sensor.
-async function upscale(image: ImageBitmap): Promise<ImageBitmap> {
-  if (Math.max(image.width, image.height) > UPSCALE_MAX_DIM) return image
-  const used: tf.Tensor[] = []
-  try {
-    const input = tf.browser.fromPixels(image)
-    used.push(input)
-    const output = await getUpscaler().upscale(input, { output: 'tensor', patchSize: 64, padding: 2 })
-    used.push(output)
-    const colors = tf.tidy(() => output.clipByValue(0, 255).toInt() as tf.Tensor3D)
-    used.push(colors)
-    const [height, width] = colors.shape
-    const pixels = new Uint8ClampedArray(await tf.browser.toPixels(colors))
-    const result = await createImageBitmap(new ImageData(pixels, width, height))
-    image.close()
-    return result
-  } catch {
-    upscaler = null // pode não ter carregado: tenta de novo na próxima captura
-    return image
-  } finally {
-    tf.dispose(used)
+function withMargin(face: FaceBox, frame: ImageBitmap): Area {
+  const padX = face.width * PADDING
+  const padY = face.height * PADDING
+  const x = Math.max(0, face.x - padX)
+  const y = Math.max(0, face.y - padY)
+  return {
+    x,
+    y,
+    width: Math.min(frame.width - x, face.width + padX * 2),
+    height: Math.min(frame.height - y, face.height + padY * 2),
   }
 }
 
-async function answer({ id, task, image }: FaceRequest): Promise<void> {
+function toJpeg(frame: ImageBitmap, { x, y, width, height }: Area, maxWidth = width): Promise<Blob> {
+  const scale = Math.min(1, maxWidth / width)
+  const canvas = new OffscreenCanvas(width * scale, height * scale)
+  canvas.getContext('2d')?.drawImage(frame, x, y, width, height, 0, 0, canvas.width, canvas.height)
+  return canvas.convertToBlob({ type: 'image/jpeg', quality: JPEG_QUALITY })
+}
+
+// A foto é o quadro inteiro: ampliar o rosto distorcia quem estava longe.
+async function takePhoto(frame: ImageBitmap, face: Area): Promise<Photo> {
+  const full = { x: 0, y: 0, width: frame.width, height: frame.height }
+  const [photo, thumbnail] = await Promise.all([toJpeg(frame, full), toJpeg(frame, face, THUMBNAIL_WIDTH)])
+  return { photo, thumbnail }
+}
+
+async function answer(request: FaceRequest): Promise<void> {
+  const { id, image } = request
   try {
-    if (task === 'upscale') {
-      const result = await upscale(image)
-      reply({ id, image: result }, [result])
+    if (request.task === 'photo') {
+      reply({ id, photo: await takePhoto(image, request.area).finally(() => image.close()) }, [])
       return
     }
-    const candidate = await detect(image).finally(() => image.close())
-    reply({ id, candidate }, candidate ? [candidate.image] : [])
+    if (request.task === 'people') {
+      reply({ id, people: await findPeople(image).finally(() => image.close()) }, [])
+      return
+    }
+    const candidate = await detect(image).catch((error: unknown) => {
+      image.close()
+      throw error
+    })
+    if (!candidate) image.close()
+    reply({ id, candidate }, candidate ? [image] : [])
   } catch (error) {
     reply({ id, error: error instanceof Error ? error.message : String(error) }, [])
   }

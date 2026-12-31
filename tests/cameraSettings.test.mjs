@@ -80,6 +80,34 @@ test('devolve o que a câmera mudou por conta própria', async () => {
   assert.equal(find(await changeSetting(config, 'track', '1'), 'humanDetect').value, '0')
 })
 
+test('bitrate, exposição e nitidez mudam só o próprio campo dentro do bloco', async () => {
+  const ENCODE = 'Simplify.Encode'
+  const COLOR = 'AVEnc.VideoColor.[0]'
+  const encode = [{ MainFormat: { Video: { BitRate: 2500, FPS: 25 } }, ExtraFormat: { Video: { BitRate: 500 } } }, { MainFormat: 'outro canal' }]
+  const config = fakeConfig({
+    [ENCODE]: encode,
+    [COLOR]: [{ Enable: 1, VideoColorParam: { Acutance: 0x0f08, Contrast: 50 } }, { Enable: 0 }],
+    [PARAM]: { ExposureParam: { LeastTime: '0x00000100', MostTime: '0x00010000' } },
+  })
+  const settings = await readSettings(config)
+  assert.equal(find(settings, 'bitrate').value, '2500')
+  assert.ok(find(settings, 'bitrate').options.includes('2500'))
+  assert.equal(find(settings, 'sharpness').value, '8')
+  assert.equal(find(settings, 'exposure').value, '65536')
+
+  await changeSetting(config, 'bitrate', '4096')
+  await changeSetting(config, 'sharpness', '12')
+  await changeSetting(config, 'exposure', '16667')
+  assert.deepEqual(config.stored[ENCODE], [
+    { MainFormat: { Video: { BitRate: 4096, FPS: 25 } }, ExtraFormat: { Video: { BitRate: 500 } } },
+    { MainFormat: 'outro canal' },
+  ])
+  assert.deepEqual(config.stored[COLOR], [{ Enable: 1, VideoColorParam: { Acutance: 0x0f0c, Contrast: 50 } }, { Enable: 0 }])
+  assert.deepEqual(config.stored[PARAM].ExposureParam, { LeastTime: '0x00000100', MostTime: '0x0000411B' })
+  assert.equal(encode[0].MainFormat.Video.BitRate, 2500)
+  await assert.rejects(changeSetting(config, 'bitrate', '99999'), /inválido/)
+})
+
 test('avisa quando a câmera diz que aceitou mas não mudou', async () => {
   const config = fakeConfig({ onWrite: (stored) => (stored[PARAM] = { ...stored[PARAM], DayNightColor: '0x00000000' }) })
   await assert.rejects(changeSetting(config, 'dayNight', '1'), /manteve o valor anterior/)

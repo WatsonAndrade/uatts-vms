@@ -79,7 +79,6 @@ const MSG = {
   alarmEvent: 1504,
 }
 const RET_OK = new Set([100, 515])
-const RET_UNSUPPORTED = new Set([103, 607])
 const RET_NEEDS_REBOOT = 603
 const RET_LOGIN_BUSY = 105
 // O mesmo campo diz se é para começar ou parar de mover.
@@ -225,11 +224,12 @@ class Connection {
 
   async readConfig(id: number, name: string): Promise<Json | null> {
     const reply = await this.configRequest(id, { Name: name })
-    const ret = Number(reply.Ret)
-    if (RET_UNSUPPORTED.has(ret)) return null
-    if (!RET_OK.has(ret)) throw new Error('A câmera recusou a leitura dos ajustes')
+    // Um ajuste recusado, por exemplo por falta de permissão, não pode esconder os outros.
+    if (!RET_OK.has(Number(reply.Ret))) return null
     const value = reply[name]
-    return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Json) : null
+    // O que a câmera não tem vem como [null]; o que é por canal vem em lista.
+    const first = Array.isArray(value) ? value[0] : value
+    return typeof first === 'object' && first !== null ? (value as Json) : null
   }
 
   async writeConfig(name: string, value: Json): Promise<void> {

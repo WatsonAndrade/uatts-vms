@@ -12,9 +12,12 @@ import {
 } from '../enhance'
 import { cameraNames } from '../cameraName'
 import { api } from '../services/api'
+import { type FollowSettings, loadFollow, resumeFollow, saveFollow } from '../follow'
 import type { CameraAlarm, CameraIdentity, CameraInfo, NearbyCamera } from '../types'
 import { CameraIdentityMenu } from './CameraIdentityMenu'
 import { CameraSettings } from './CameraSettings'
+import { FollowMenu } from './FollowMenu'
+import { PortField } from './PortField'
 import { PtzPad } from './PtzPad'
 import { PtzPresets } from './PtzPresets'
 import { VideoPlayer } from './VideoPlayer'
@@ -88,6 +91,7 @@ export function CameraTile({
   const [camera, setCamera] = useState<CameraInfo | null>(null)
   const [token, setToken] = useState('')
   const [loginCount, setLoginCount] = useState(0)
+  const [hasSavedPassword, setHasSavedPassword] = useState(autoConnect)
   const [showConfig, setShowConfig] = useState(!autoConnect)
   const [busy, setBusy] = useState(autoConnect)
   const [retrying, setRetrying] = useState(autoConnect)
@@ -100,6 +104,7 @@ export function CameraTile({
   const [alarm, setAlarm] = useState<CameraAlarm | null>(null)
   useEffect(() => api.onCameraAlarm((id, state) => id === sessionId && setAlarm(state)), [sessionId])
   const [enhance, setEnhance] = useState<EnhanceSettings>(() => loadEnhance(sessionId))
+  const [follow, setFollow] = useState<FollowSettings>(() => loadFollow(sessionId))
   const [panelOpen, setPanelOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -162,6 +167,7 @@ export function CameraTile({
     setSuggestions([])
     setLoginCount((n) => n + 1)
     setHost(info.host) // o IP pode ter mudado desde a última conexão
+    setPort(info.port) // sem ONVIF, o login passa sozinho para a porta do iCSee
     onHostChange(info.host)
     setRepeatedHost('')
     setToken(chosen?.token ?? '')
@@ -215,11 +221,13 @@ export function CameraTile({
     onHostChange(info.host)
   }
 
-  const hasSavedPassword = autoConnect || loginCount > 0
+  const isSavedPlayer = autoConnect || loginCount > 0
+  // O ONVIF de algumas câmeras aceita qualquer senha; o protocolo do iCSee confere.
+  const isPasswordRefused = alarm?.status === 'refused'
 
   const connectTo = async (targetHost: string, allowRepeated = false) => {
     setRetrying(false)
-    const isSavedHere = hasSavedPassword && targetHost === initialHost
+    const isSavedHere = isSavedPlayer && targetHost === initialHost
     if (!allowRepeated && !isSavedHere && findOther(targetHost)) {
       setRepeatedHost(targetHost)
       return
@@ -229,6 +237,7 @@ export function CameraTile({
     setSuggestions([])
     try {
       onConnected(await api.connect(sessionId, targetHost, port, user, pass))
+      if (pass) setHasSavedPassword(true)
       lastSize.current = { w: 0, h: 0 } // player recém-salvo: grava o tamanho atual
       persistSize()
     } catch (err) {
@@ -242,6 +251,11 @@ export function CameraTile({
   const connect = (e: FormEvent) => {
     e.preventDefault()
     void connectTo(host)
+  }
+
+  const passwordHint = () => {
+    if (isPasswordRefused) return 'Digite a senha do aparelho no iCSee'
+    return hasSavedPassword ? 'Senha salva ✓ (digite só se ela mudou)' : 'Senha'
   }
 
   const disconnect = async () => {
@@ -265,6 +279,17 @@ export function CameraTile({
   const updateEnhance = (next: EnhanceSettings) => {
     setEnhance(next)
     saveEnhance(sessionId, next)
+  }
+
+  const changeFollow = async (next: FollowSettings) => {
+    setFollow(next)
+    saveFollow(sessionId, next)
+    if (next.enabled && !follow.enabled) resumeFollow(sessionId)
+    if (!next.enabled || follow.enabled || !hasNativeLogin(alarm)) return
+    const settings = await api.cameraSettings(sessionId).catch(() => [])
+    if (settings.some((s) => s.key === 'track' && s.value === '1')) {
+      setError('A câmera também está seguindo sozinha. Desligue "Seguir quem passa" nos Ajustes da câmera.')
+    }
   }
 
   const changeMode = (mode: EnhanceMode) => {
@@ -345,7 +370,7 @@ export function CameraTile({
               </button>
               {menuOpen && (
                 <div className="kebab-menu">
-                  {hasSavedPassword && (
+                  {isSavedPlayer && (
                     <CameraIdentityMenu
                       cameraId={sessionId}
                       identity={identity}
@@ -363,6 +388,12 @@ export function CameraTile({
                   >
                     ⛶ Tela cheia
                   </button>
+                  {camera && <FollowMenu cameraId={sessionId} settings={follow} onChange={changeFollow} />}
+                  {camera && isPasswordRefused && (
+                    <p className="kebab-note">
+                      Ajustes da câmera indisponíveis: o iCSee recusou a senha. Digite a senha do aparelho em Conexão, sem mudar a porta.
+                    </p>
+                  )}
                   {camera && hasNativeLogin(alarm) && (
                     <button
                       onClick={() => {
@@ -406,6 +437,9 @@ export function CameraTile({
               loginCount={loginCount}
               renewSession={renewSession}
               cameraMotion={alarm && isAlarmReliable(alarm) ? alarm.motion : null}
+              cameraPerson={alarm?.person ?? false}
+              follow={follow}
+              onError={setError}
               onLive={setLive}
               onMotion={setMotion}
               filter={filter}
@@ -464,16 +498,11 @@ export function CameraTile({
               </button>
             ))}
             <input placeholder="IP" value={host} onChange={(e) => setHost(e.target.value)} />
-            <input
-              type="number"
-              placeholder="Porta"
-              value={port}
-              onChange={(e) => setPort(Number(e.target.value))}
-            />
+            <PortField port={port} onChange={setPort} />
             <input placeholder="Usuário" value={user} onChange={(e) => setUser(e.target.value)} />
             <input
               type="password"
-              placeholder={hasSavedPassword ? 'Senha salva ✓ (digite só se ela mudou)' : 'Senha'}
+              placeholder={passwordHint()}
               autoComplete="off"
               value={pass}
               onChange={(e) => setPass(e.target.value)}
@@ -490,7 +519,7 @@ export function CameraTile({
               </div>
             )}
             <button type="submit" disabled={busy || !host}>
-              {busy ? 'Conectando…' : hasSavedPassword ? 'Reconectar com a senha salva' : 'Conectar'}
+              {busy ? 'Conectando…' : hasSavedPassword && !pass ? 'Reconectar com a senha salva' : 'Conectar'}
             </button>
             {camera && (
               <button type="button" onClick={disconnect}>

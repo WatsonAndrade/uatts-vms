@@ -1,4 +1,5 @@
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react'
+import { pauseFollow } from '../follow'
 import { api } from '../services/api'
 import type { Preset } from '../types'
 
@@ -63,6 +64,7 @@ export function PtzPresets({ cameraId, profileToken, onError }: Props) {
 
   const goTo = (preset: Preset) => {
     close()
+    pauseFollow(cameraId)
     void run(() => api.goToPreset(cameraId, profileToken, preset.token))
   }
 

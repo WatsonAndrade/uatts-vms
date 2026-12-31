@@ -4,7 +4,7 @@ import presets from '../dist-electron/presets.js'
 
 const { savePosition, goToPosition, removePosition } = presets
 
-function setup({ saved = [], native = true, onvif = {} } = {}) {
+function setup({ saved = [], native = true, hasOnvif = true, onvif = {} } = {}) {
   const log = []
   let list = saved
   return {
@@ -13,6 +13,7 @@ function setup({ saved = [], native = true, onvif = {} } = {}) {
     store: { read: () => list, write: (next) => (list = next) },
     camera: {
       isNativeReady: () => native,
+      hasOnvif: () => hasOnvif,
       native: async (action, slot) => void log.push([action, slot]),
       onvif: {
         save: async () => 'token-7',
@@ -43,6 +44,14 @@ test('volta para a posição pelo protocolo em que ela foi salva', async () => {
   const s = setup({ saved: [{ token: 'dvrip:23', name: 'Rua' }] })
   await goToPosition(s.camera, s.store, 'dvrip:23')
   assert.deepEqual(s.log, [['GotoPreset', 23]])
+})
+
+test('posição salva pelo ONVIF pede para salvar de novo quando a câmera está só no protocolo nativo', async () => {
+  const s = setup({ saved: [{ token: 'token-7', name: 'Rua' }], hasOnvif: false })
+  await assert.rejects(goToPosition(s.camera, s.store, 'token-7'), /salve a posição de novo/i)
+  assert.deepEqual(s.log, [])
+  await removePosition(s.camera, s.store, 'token-7')
+  assert.deepEqual(s.list(), [])
 })
 
 test('recusa nome vazio, posição desconhecida e excesso de posições', async () => {

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { getReversed, pauseFollow } from '../follow'
 import { api } from '../services/api'
 
 interface Props {
@@ -55,14 +56,19 @@ export function PtzPad({ cameraId, profileToken, onError }: Props) {
 
   const start = (m: Move) => {
     moving.current = true
+    pauseFollow(cameraId)
     onError('')
-    api.ptzMove(cameraId, profileToken, m.x, m.y, m.zoom).catch((e: Error) => onError(e.message))
+    const reversed = getReversed(cameraId)
+    api
+      .ptzMove(cameraId, profileToken, reversed.x ? -m.x : m.x, reversed.y ? -m.y : m.y, m.zoom)
+      .catch((e: Error) => onError(e.message))
   }
 
   // pointerleave também dispara ao soltar o botão e ao só passar o mouse.
   const stop = () => {
     if (!moving.current) return
     moving.current = false
+    pauseFollow(cameraId)
     api.ptzStop(cameraId, profileToken).catch((e: Error) => onError(e.message))
   }
 

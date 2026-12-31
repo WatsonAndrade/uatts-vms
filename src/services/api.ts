@@ -35,6 +35,8 @@ export const api = {
     window.vms.webrtc(id, token, offerSdp).catch(cleanError),
   ptzMove: (id: string, token: string, x: number, y: number, zoom: number): Promise<void> =>
     window.vms.ptzMove(id, token, x, y, zoom).catch(cleanError),
+  ptzNudge: (id: string, token: string, x: number, y: number, ms: number): Promise<void> =>
+    window.vms.ptzNudge(id, token, x, y, ms).catch(cleanError),
   ptzStop: (id: string, token: string): Promise<void> => window.vms.ptzStop(id, token).catch(cleanError),
   presets: (id: string): Promise<Preset[]> => window.vms.presets(id).catch(cleanError),
   savePreset: (id: string, token: string, name: string): Promise<Preset[]> =>
@@ -48,7 +50,7 @@ export const api = {
     window.vms.changeCameraSetting(id, key, value).catch(cleanError),
   saveClip: (buffers: ArrayBuffer[], audio: boolean): Promise<string | null> =>
     window.vms.saveClip(buffers, audio).catch(cleanError),
-  saveCapture: (name: string, dataUrl: string): Promise<string> => window.vms.saveCapture(name, dataUrl),
+  saveCapture: (name: string, jpeg: ArrayBuffer): Promise<string> => window.vms.saveCapture(name, jpeg),
   openCapturesFolder: (): Promise<void> => window.vms.openCapturesFolder(),
   onCameraAlarm: (callback: (id: string, state: CameraAlarm) => void): (() => void) =>
     window.vms.onCameraAlarm(callback),

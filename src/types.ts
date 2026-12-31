@@ -99,6 +99,7 @@ export interface VmsBridge {
   disconnect(id: string, tokens: string[]): Promise<void>
   webrtc(id: string, token: string, offerSdp: string): Promise<string>
   ptzMove(id: string, token: string, x: number, y: number, zoom: number): Promise<void>
+  ptzNudge(id: string, token: string, x: number, y: number, ms: number): Promise<void>
   ptzStop(id: string, token: string): Promise<void>
   presets(id: string): Promise<Preset[]>
   savePreset(id: string, token: string, name: string): Promise<Preset[]>
@@ -109,7 +110,7 @@ export interface VmsBridge {
   changeCameraSetting(id: string, key: string, value: string): Promise<CameraSetting[]>
   /** Devolve o caminho do MP4, ou null se o usuário cancelou. */
   saveClip(buffers: ArrayBuffer[], audio: boolean): Promise<string | null>
-  saveCapture(name: string, dataUrl: string): Promise<string>
+  saveCapture(name: string, jpeg: ArrayBuffer): Promise<string>
   openCapturesFolder(): Promise<void>
   onCameraAlarm(callback: (id: string, state: CameraAlarm) => void): () => void
   updateState(): Promise<UpdateState | null>
