@@ -1,3 +1,6 @@
+import { Icon } from './Icon'
+import { Slider } from './Slider'
+
 interface Props {
   total: number
   /** Segundos desde o início do histórico, como `total` e `markers`. */
@@ -40,14 +43,19 @@ export function DvrBar({
   return (
     <div className={`dvr${live ? '' : ' in-history'}`} onPointerDown={(e) => e.stopPropagation()}>
       {!live && (
-        <button className="dvr-btn" title={paused ? 'Reproduzir' : 'Pausar'} onClick={onTogglePause}>
-          {paused ? '▶' : '❚❚'}
+        <button
+          className="icon-btn"
+          title={paused ? 'Reproduzir' : 'Pausar'}
+          aria-label={paused ? 'Reproduzir' : 'Pausar'}
+          onClick={onTogglePause}
+        >
+          <Icon name={paused ? 'play' : 'pause'} />
         </button>
       )}
       <div className="dvr-track">
-        <input
+        <Slider
           className="dvr-slider"
-          type="range"
+          aria-label="Histórico"
           min={0}
           max={Math.max(total, 1)}
           step={0.5}
@@ -62,22 +70,28 @@ export function DvrBar({
         </div>
       </div>
       {hasAudio && (
-        <button className="dvr-btn" title={muted ? 'Ligar o som' : 'Silenciar'} onClick={onToggleMute}>
-          {muted ? '🔇' : '🔊'}
+        <button
+          className="icon-btn"
+          title={muted ? 'Ligar o som' : 'Silenciar'}
+          aria-label={muted ? 'Ligar o som' : 'Silenciar'}
+          onClick={onToggleMute}
+        >
+          <Icon name={muted ? 'mute' : 'volume'} />
         </button>
       )}
       {saveMessage && <span className="dvr-save-msg">{saveMessage}</span>}
-      <span className="dvr-time">{live ? 'ao vivo' : formatBehind(total - position)}</span>
+      <span className="dvr-time">{!live && formatBehind(total - position)}</span>
       <button
         className="dvr-btn"
         title="Salvar o histórico (até 5 min) em arquivo MP4"
         disabled={saving || total < 1}
         onClick={onSave}
       >
+        <Icon name="download" />
         Salvar
       </button>
       <button className={`dvr-btn live-btn${live ? ' on' : ''}`} disabled={live} onClick={onGoLive}>
-        AO VIVO
+        Ao vivo
       </button>
     </div>
   )

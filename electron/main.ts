@@ -42,6 +42,7 @@ import {
   savePtzPreset,
 } from './onvif'
 import { MAX_NUDGE_MS, endNudges, forgetPtz, hasNudges, nudgePtz, queuePtz, sendPtz } from './ptz'
+import { keepInTray, showWindow } from './tray'
 import { createUpdates } from './updates'
 import { findDeviceByHost, findHostBySerial, listNearby } from './xmeye'
 
@@ -184,25 +185,32 @@ function startUpdates(): void {
   setInterval(updates.check, UPDATE_CHECK_MS)
 }
 
+// Mesma altura e cor da barra do topo em src/styles.css.
+const TITLE_BAR = { color: '#12151c', symbolColor: '#8a93a6', height: 47 }
+
 function createWindow(): void {
   const win = new BrowserWindow({
     width: 1366,
     height: 768,
     minWidth: 1024,
     minHeight: 640,
-    backgroundColor: '#0f1115',
+    backgroundColor: '#0b0d12',
+    titleBarStyle: 'hidden',
+    titleBarOverlay: TITLE_BAR,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      // Minimizado, o Chromium atrasaria a captura de rostos.
+      // Minimizado ou na bandeja, o Chromium atrasaria a captura de rostos.
       backgroundThrottling: false,
     },
   })
 
   // Ao recarregar, a tela não avisa que saiu, e a gravação antiga ficaria rodando sozinha.
   win.webContents.on('did-start-loading', () => [...recordings.keys()].forEach(forgetHistory))
+
+  keepInTray(win, () => isQuitting)
 
   const devUrl = process.env.VITE_DEV_SERVER_URL
   if (devUrl) win.loadURL(devUrl)
@@ -365,8 +373,7 @@ if (!app.requestSingleInstanceLock()) app.exit()
 
 app.on('second-instance', () => {
   const [win] = BrowserWindow.getAllWindows()
-  if (win?.isMinimized()) win.restore()
-  win?.focus()
+  if (win) showWindow(win)
 })
 
 app.whenReady().then(() => {

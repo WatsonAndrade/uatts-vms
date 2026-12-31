@@ -1,6 +1,7 @@
 import { type FormEvent, type KeyboardEvent, useState } from 'react'
 import { api } from '../services/api'
 import type { CameraIdentity } from '../types'
+import { Icon } from './Icon'
 
 interface Props {
   cameraId: string
@@ -47,7 +48,10 @@ export function CameraIdentityMenu({ cameraId, identity, realName, host, onRenam
         )}
       </dl>
       {alias === null ? (
-        <button onClick={() => setAlias(identity.alias)}>✎ Renomear</button>
+        <button onClick={() => setAlias(identity.alias)}>
+          <Icon name="pencil" />
+          Renomear
+        </button>
       ) : (
         <form className="rename" onSubmit={save} onKeyDown={onKeyDown}>
           <input

@@ -1,6 +1,7 @@
 import { type RefObject, useCallback, useEffect, useRef, useState } from 'react'
 import { addCaptureEvent, setEventThumbnail } from '../eventStore'
 import { type FaceCandidate, captureScene, detectFaceCandidate, takePhoto } from '../faceDetector'
+import { arePhotosOn, usePhotosOn } from '../photoSetting'
 import { api } from '../services/api'
 import { type SavedFace, isBetterFace, isSamePhoto, isWorthSaving } from '../yunet'
 
@@ -46,6 +47,7 @@ export function useMotionCapture(
   /** A câmera avisou que é uma pessoa. */
   cameraPerson: boolean,
 ): MotionCaptureState {
+  const photosOn = usePhotosOn()
   const usesImage = cameraMotion === null
   const [imageMotion, setImageMotion] = useState(false)
   const motionActive = cameraMotion ?? imageMotion
@@ -58,6 +60,8 @@ export function useMotionCapture(
 
   const save = useCallback(
     async (candidate: FaceCandidate) => {
+      // A busca pode terminar depois de o usuário desligar as fotos.
+      if (!arePhotosOn()) return candidate.image.close()
       const previous = lastSaved.current
       const { takenAt, faceHeight } = candidate
       const isSaved = isSamePhoto(takenAt, previous)
@@ -86,7 +90,7 @@ export function useMotionCapture(
 
   // De costas não há rosto para achar: a foto da cena sai assim que a câmera avisa.
   useEffect(() => {
-    if (!cameraPerson) return
+    if (!photosOn || !cameraPerson) return
     let timer: ReturnType<typeof setTimeout> | undefined
     const capture = () => {
       if (lastSaved.current.at >= visitStart.current) return
@@ -99,7 +103,7 @@ export function useMotionCapture(
     }
     capture()
     return () => clearTimeout(timer)
-  }, [cameraPerson, videoRef, save])
+  }, [photosOn, cameraPerson, videoRef, save])
 
   useEffect(() => {
     if (!usesImage) return
@@ -152,7 +156,7 @@ export function useMotionCapture(
 
   // O aviso de pessoa pode chegar depois do de movimento, quando a primeira busca já acabou: ele recomeça a busca.
   useEffect(() => {
-    if (!isPresent) return
+    if (!photosOn || !isPresent) return
     const since = visitStart.current
     const savedRecently = () => Date.now() - lastSaved.current.at < CAPTURE_COOLDOWN_MS
     const hasCloseFace = () => lastSaved.current.at >= since && lastSaved.current.faceHeight >= CLOSE_FACE_HEIGHT
@@ -203,7 +207,7 @@ export function useMotionCapture(
     return () => {
       cancelled = true
     }
-  }, [isPresent, cameraPerson, save, videoRef])
+  }, [photosOn, isPresent, cameraPerson, save, videoRef])
 
   useEffect(() => {
     if (motionMarkers.length === 0) return

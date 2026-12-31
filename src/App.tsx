@@ -1,11 +1,15 @@
-import { useEffect, useRef, useState } from 'react'
+import { type CSSProperties, useEffect, useRef, useState } from 'react'
 import { CameraTile } from './components/CameraTile'
 import { EventsPanel } from './components/EventsPanel'
+import { Icon } from './components/Icon'
+import { Logo } from './components/Logo'
 import { UpdateButton, VersionInfo } from './components/UpdateControls'
 import { useCaptureEvents } from './eventStore'
+import { gridShape } from './gridShape'
 import { useUpdate } from './hooks/useUpdate'
 import { api } from './services/api'
 import { findOpenPlayer } from './openCameras'
+import { usePhotosOn } from './photoSetting'
 import type { Adapter, CameraIdentity, FoundCamera } from './types'
 
 interface TileSeed {
@@ -32,10 +36,9 @@ const emptySeed = (host = '', port = 8899): TileSeed => ({
   identity: { alias: '', deviceName: '', serial: '' },
 })
 
-function cameraLabel(c: FoundCamera): string {
-  const tags = [c.onvif && 'ONVIF', c.xmeye && 'XMEye'].filter(Boolean).join(' · ')
-  const label = c.name ? `${c.name} · ${c.host}` : `${c.host}:${c.port}`
-  return `${label}${tags ? ` — ${tags}` : ''}${c.reachable ? '' : ' ⚠ outra faixa de IP'}`
+function foundDetail(c: FoundCamera): string {
+  const protocols = [c.onvif && 'ONVIF', c.xmeye && 'XMEye'].filter(Boolean).join(' e ')
+  return [c.name ? c.host : `porta ${c.port}`, protocols].filter(Boolean).join(' · ')
 }
 
 type LayoutId = 'free' | '1' | '2' | '3'
@@ -121,6 +124,7 @@ export default function App() {
   const [error, setError] = useState('')
   const [eventsOpen, setEventsOpen] = useState(false)
   const events = useCaptureEvents()
+  const photosOn = usePhotosOn()
   const update = useUpdate()
   const seenCount = useRef(0)
   const unseen = eventsOpen ? 0 : events.length - seenCount.current
@@ -199,104 +203,144 @@ export default function App() {
 
   const openPlayers = (tiles ?? []).map((t) => ({ key: t.key, host: t.host, serial: t.identity.serial }))
 
+  const count = tiles?.length ?? 0
+  const shape = layout === 'free' ? null : gridShape(count, Number(layout))
+
   return (
-    <div className={sidebarOpen ? 'app' : 'app closed'}>
+    <div className="app">
       <SharpenFilters />
-      {sidebarOpen && (
-      <aside>
-        <h1><span className="logo" />Uatts VMS</h1>
-        <h2>Rede</h2>
-
-        <select value={adapter} onChange={(e) => setAdapter(e.target.value)}>
-          {adapters.map((a) => (
-            <option key={`${a.name}-${a.address}`} value={a.address}>
-              {a.name} — {a.cidr}
-            </option>
-          ))}
-        </select>
-        <button disabled={busy || !adapter} onClick={discover}>
-          {busy ? 'Buscando…' : 'Buscar câmeras na rede'}
+      <header className="topbar">
+        <Logo />
+        <h1>Uatts VMS</h1>
+        <button
+          className={sidebarOpen ? 'tool active' : 'tool'}
+          title="Buscar e adicionar câmeras"
+          aria-expanded={sidebarOpen}
+          onClick={() => setSidebarOpen((v) => !v)}
+        >
+          <Icon name="sidebar" />
+          Câmeras
+          <span className="count">{count}</span>
         </button>
-        {scanned && !busy && found.length === 0 && <p>Nenhuma câmera encontrada nesta rede.</p>}
-        <ul>
-          {found.map((c) => {
-            const openKey = findOpenPlayer(c, openPlayers)
-            const alias = tiles?.find((t) => t.key === openKey)?.identity.alias
-            return (
-              <li key={c.host}>
-                <button
-                  title={openKey ? 'Mostrar o player desta câmera' : 'Abrir em um novo player'}
-                  onClick={() => (openKey ? showPlayer(openKey) : addTile(c.host, c.port))}
-                >
-                  {cameraLabel(c)}
-                  {openKey && <span className="already-open">✓ Já está na tela{alias && ` como “${alias}”`}</span>}
-                </button>
-              </li>
-            )
-          })}
-        </ul>
-
-        <h2>Manual</h2>
-        <button onClick={() => addTile()}>+ Player vazio</button>
-        {error && <p className="error">{error}</p>}
-        {update && <VersionInfo update={update} />}
-      </aside>
-      )}
-
-      <main>
-        <div className="toolbar">
-          <button className={sidebarOpen ? 'tool active' : 'tool'} title="Buscar e adicionar câmeras" onClick={() => setSidebarOpen((v) => !v)}>
-            ☰ Câmeras
-          </button>
-          <span className="count">{tiles?.length ?? 0} player(es)</span>
-          {!sidebarOpen && error && <span className="error">{error}</span>}
-          <span className="spacer" />
-          {update && <UpdateButton update={update} />}
-          <button className={eventsOpen ? 'tool active' : 'tool'} title="Eventos recentes" onClick={toggleEvents}>
-            Eventos
-            {unseen > 0 && <span className="tool-badge">{unseen}</span>}
-          </button>
-          <div className="segmented" role="group" aria-label="Layout">
-            {LAYOUTS.map((l) => (
-              <button
-                key={l.id}
-                className={l.id === layout ? 'active' : ''}
-                title={l.title}
-                onClick={() => changeLayout(l.id)}
-              >
-                <LayoutIcon id={l.id} />
-              </button>
-            ))}
-          </div>
-          <button className="tool" title="Adicionar player vazio" onClick={() => addTile()}>
-            + Player
-          </button>
-        </div>
-        <div className={layout === 'free' ? 'grid' : `grid grid-${layout}`}>
-          {(tiles ?? []).map((t) => (
-            <CameraTile
-              key={t.key}
-              sessionId={t.key}
-              initialHost={t.host}
-              initialPort={t.port}
-              initialUser={t.user}
-              initialProfile={t.profileToken}
-              initialWidth={t.width}
-              initialHeight={t.height}
-              autoConnect={t.autoConnect}
-              freeSize={layout === 'free'}
-              findOther={(host) => findOpenPlayer({ host }, openPlayers, t.key)}
-              onShowOther={showPlayer}
-              identity={t.identity}
-              onRenamed={(identity) => setTileIdentity(t.key, identity)}
-              onHostChange={(host) => setTileHost(t.key, host)}
-              onClose={() => removeTile(t.key)}
-            />
+        <span className="spacer" />
+        {update && <UpdateButton update={update} />}
+        <button
+          className={eventsOpen ? 'tool active' : 'tool'}
+          title={photosOn ? 'Fotos de quem apareceu' : 'As fotos automáticas estão desligadas'}
+          aria-expanded={eventsOpen}
+          onClick={toggleEvents}
+        >
+          <Icon name="photos" />
+          Eventos
+          {!photosOn && <span className="count">fotos desligadas</span>}
+          {unseen > 0 && <span className="tool-badge">{unseen}</span>}
+        </button>
+        <div className="segmented" role="group" aria-label="Layout">
+          {LAYOUTS.map((l) => (
+            <button
+              key={l.id}
+              className={l.id === layout ? 'active' : ''}
+              title={l.title}
+              aria-label={l.title}
+              aria-pressed={l.id === layout}
+              onClick={() => changeLayout(l.id)}
+            >
+              <LayoutIcon id={l.id} />
+            </button>
           ))}
         </div>
-        {tiles?.length === 0 && <p>Nenhum player aberto. Busque câmeras ou adicione um player vazio.</p>}
-        {eventsOpen && <EventsPanel onClose={() => setEventsOpen(false)} />}
-      </main>
+        <button className="tool" title="Adicionar câmera pelo IP" onClick={() => addTile()}>
+          <Icon name="plus" />
+          Adicionar
+        </button>
+      </header>
+
+      <div className="workspace">
+        {sidebarOpen && (
+          <aside>
+            <h2>Rede</h2>
+            <select aria-label="Rede" value={adapter} onChange={(e) => setAdapter(e.target.value)}>
+              {adapters.map((a) => (
+                <option key={`${a.name}-${a.address}`} value={a.address}>
+                  {a.name} — {a.cidr}
+                </option>
+              ))}
+            </select>
+            <button className="primary" disabled={busy || !adapter} onClick={discover}>
+              <Icon name="search" />
+              {busy ? 'Buscando…' : 'Buscar câmeras na rede'}
+            </button>
+            {scanned && !busy && found.length === 0 && <p className="hint">Nenhuma câmera encontrada nesta rede.</p>}
+            {found.length > 0 && <h2>Encontradas</h2>}
+            <ul>
+              {found.map((c) => {
+                const openKey = findOpenPlayer(c, openPlayers)
+                const alias = tiles?.find((t) => t.key === openKey)?.identity.alias
+                return (
+                  <li key={c.host}>
+                    <button
+                      title={openKey ? 'Mostrar esta câmera' : 'Adicionar esta câmera'}
+                      onClick={() => (openKey ? showPlayer(openKey) : addTile(c.host, c.port))}
+                    >
+                      <strong>{c.name || c.host}</strong>
+                      <span className="found-detail">{foundDetail(c)}</span>
+                      {!c.reachable && <span className="found-warning">Está em outra faixa de IP</span>}
+                      {openKey && (
+                        <span className="already-open">
+                          <Icon name="check" />
+                          Já está na tela{alias && ` como “${alias}”`}
+                        </span>
+                      )}
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+            {update && <VersionInfo update={update} />}
+          </aside>
+        )}
+
+        <main>
+          {error && <p className="error app-error">{error}</p>}
+          <div className="stage">
+            <div
+              className={shape ? `grid grid-fixed${layout === '1' ? ' grid-1' : ''}` : 'grid'}
+              style={shape ? ({ '--columns': shape.columns, '--rows': shape.rows } as CSSProperties) : undefined}
+            >
+              {(tiles ?? []).map((t) => (
+                <CameraTile
+                  key={t.key}
+                  sessionId={t.key}
+                  initialHost={t.host}
+                  initialPort={t.port}
+                  initialUser={t.user}
+                  initialProfile={t.profileToken}
+                  initialWidth={t.width}
+                  initialHeight={t.height}
+                  autoConnect={t.autoConnect}
+                  freeSize={layout === 'free'}
+                  findOther={(host) => findOpenPlayer({ host }, openPlayers, t.key)}
+                  onShowOther={showPlayer}
+                  identity={t.identity}
+                  onRenamed={(identity) => setTileIdentity(t.key, identity)}
+                  onHostChange={(host) => setTileHost(t.key, host)}
+                  onClose={() => removeTile(t.key)}
+                />
+              ))}
+            </div>
+            {tiles?.length === 0 && (
+              <div className="empty">
+                <p>Nenhuma câmera na tela</p>
+                <button className="primary" onClick={() => setSidebarOpen(true)}>
+                  <Icon name="search" />
+                  Buscar câmeras
+                </button>
+              </div>
+            )}
+          </div>
+          {eventsOpen && <EventsPanel onClose={() => setEventsOpen(false)} />}
+        </main>
+      </div>
     </div>
   )
 }

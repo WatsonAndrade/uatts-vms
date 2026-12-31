@@ -137,7 +137,7 @@ export function VideoPlayer({
     let message = ''
     try {
       const file = await api.saveClip(cameraId)
-      message = file ? 'Salvo ✓' : ''
+      message = file ? 'Salvo' : ''
     } catch (e) {
       message = `Erro: ${(e as Error).message}`
     } finally {

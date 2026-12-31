@@ -1,6 +1,7 @@
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react'
 import { pauseFollow } from '../follow'
 import { api } from '../services/api'
+import { Icon } from './Icon'
 import type { Preset } from '../types'
 
 interface Props {
@@ -102,7 +103,7 @@ export function PtzPresets({ cameraId, profileToken, onError }: Props) {
                 {p.name}
               </button>
               <button aria-label={`Apagar posição ${p.name}`} title="Apagar" disabled={busy} onClick={() => remove(p)}>
-                ×
+                <Icon name="close" />
               </button>
             </div>
           ))}

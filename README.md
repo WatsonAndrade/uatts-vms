@@ -16,7 +16,8 @@ Não usa nuvem nem conta: o app fala direto com as câmeras. A única conexão c
 - Reconecta sozinho quando o vídeo cai. Nas câmeras iCSee/XMEye, encontra a câmera pelo número de série mesmo que o IP mude.
 - Guarda os últimos 5 minutos de cada câmera, para voltar no tempo ou salvar em MP4.
 - Detecta movimento pelo alarme da câmera ou, sem ele, comparando a imagem.
-- Salva a imagem inteira da câmera quando ela avisa que há uma pessoa ou quando o app encontra um rosto, e outra se a pessoa chegar mais perto. O botão **Abrir pasta das fotos** fica em **Eventos**. A detecção roda no próprio PC.
+- Salva a imagem inteira da câmera quando ela avisa que há uma pessoa ou quando o app encontra um rosto, e outra se a pessoa chegar mais perto. A detecção roda no próprio PC. Em **Eventos** ficam o botão **Abrir pasta das fotos** e a chave **Fotos automáticas**, que liga e desliga isso.
+- Continua gravando com a janela fechada: o app fica ao lado do relógio. Para sair, clique com o botão direito no ícone e em **Sair**.
 
 ## Instalação
 
@@ -35,13 +36,13 @@ O app procura versões novas ao abrir e a cada 6 horas. Quando há uma, aparece 
 
 ## Como conectar uma câmera
 
-1. Clique em **☰ Câmeras** e em **Buscar câmeras na rede**.
-2. Escolha a câmera na lista. Ela abre em um player novo.
+1. Clique em **Câmeras** e em **Buscar câmeras na rede**.
+2. Escolha a câmera na lista. Ela aparece na tela.
 3. Digite o usuário e a senha da câmera e clique em **Conectar**.
 
-Se a busca não encontrar nada, use **+ Player**, informe o IP e escolha o tipo da câmera na lista. Para uma porta fora da lista, use **Outra porta…**.
+Se a busca não encontrar nada, use **Adicionar**, informe o IP e escolha o tipo da câmera na lista. Para uma porta fora da lista, use **Outra porta…**.
 
-O menu **⋮** de cada player mostra se o movimento está vindo do alarme da câmera ou da comparação de imagem.
+O menu **⋮** de cada câmera mostra se o movimento está vindo do alarme da câmera ou da comparação de imagem.
 
 ## Onde ficam os dados
 

@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { api } from '../services/api'
 import type { CameraSetting } from '../types'
+import { Icon } from './Icon'
+import { Slider } from './Slider'
 
 interface Props {
   cameraId: string
@@ -126,8 +128,10 @@ function EndNote({ end }: { end: RulerEnd }) {
   return (
     <span>
       <strong>{end.title}</strong>
-      <span className="ruler-good">✓ {end.good}</span>
-      <span className="ruler-bad">✕ {end.bad}</span>
+      <span className="ruler-good"><Icon name="check" />
+        {end.good}</span>
+      <span className="ruler-bad"><Icon name="close" />
+        {end.bad}</span>
     </span>
   )
 }
@@ -155,8 +159,7 @@ function RulerRow({ label, ruler, setting, busy, onChange }: RulerRowProps) {
       <label>
         <span>{label}</span>
         <output>{ruler.format(setting.options[index])}</output>
-        <input
-          type="range"
+        <Slider
           min={0}
           max={setting.options.length - 1}
           value={index}
@@ -235,7 +238,7 @@ export function CameraSettings({ cameraId, onClose }: Props) {
       <header>
         <strong>Ajustes da câmera</strong>
         <button className="icon-btn" aria-label="Fechar ajustes" onClick={onClose}>
-          ✕
+          <Icon name="close" />
         </button>
       </header>
       {!settings && !error && <p>Lendo a câmera…</p>}

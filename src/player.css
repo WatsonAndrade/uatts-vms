@@ -1,0 +1,307 @@
+.tile {
+  --overlay-top: 10px;
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+  width: 560px;
+  height: 360px;
+  min-width: 280px;
+  min-height: 200px;
+  max-width: 100%;
+  resize: both;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  overflow: hidden;
+  transition: border-color 0.15s;
+}
+
+.grid-fixed .tile {
+  /* Vence o tamanho que o arraste do modo livre grava no próprio player. */
+  width: auto !important;
+  height: auto !important;
+  min-width: 0;
+  max-width: none;
+  resize: none;
+  scroll-snap-align: start;
+}
+
+.tile:hover { border-color: #343c4f; }
+.tile.has-motion { border-color: var(--warn); }
+.tile > .error { padding: 8px 12px; background: rgba(255, 93, 93, 0.1); }
+
+.tile-body { flex: 1; display: flex; flex-direction: column; min-height: 0; container-type: size; }
+.tile-view { position: relative; flex: 1; min-height: 0; background: #000; }
+
+/* Barra da câmera: fica fora do vídeo para não cobrir a data que a câmera escreve. */
+.tile-header { position: relative; z-index: 5; flex: none; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 6px 0 14px; }
+.tile-header strong { min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.real-name { flex: 0 100 auto; min-width: 0; overflow: hidden; color: var(--muted); font-size: 0.86rem; text-overflow: ellipsis; white-space: nowrap; }
+
+.dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #5b6376; }
+.dot-live { background: var(--ok); }
+.dot-wait { background: var(--warn); }
+.badge-live, .badge-motion { flex: none; font-size: 0.86rem; }
+.badge-live { color: var(--ok); }
+.badge-motion { padding: 1px 8px; border-radius: 6px; background: rgba(245, 166, 35, 0.16); color: var(--warn); font-weight: 500; }
+
+.tile-actions { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+.tile-actions > select { min-height: 28px; padding: 0 8px; border-color: transparent; background: transparent; color: var(--muted); font-size: 0.86rem; }
+.tile-actions > select:hover { background: rgba(255, 255, 255, 0.1); color: var(--text); }
+
+@container (max-width: 520px) {
+  .badge-live, .real-name { display: none; }
+}
+
+/* A borda laranja já avisa do movimento, e o nome precisa do espaço. */
+@container (max-width: 400px) {
+  .badge-motion { display: none; }
+}
+
+/* Em tela cheia o vídeo usa tudo e a barra só aparece com o mouse. */
+.tile:fullscreen { --overlay-top: 50px; border: 0; border-radius: 0; resize: none; }
+.tile:fullscreen .tile-view { position: absolute; inset: 0; }
+.tile:fullscreen .tile-header { background: var(--glass); opacity: 0; transition: opacity 0.15s; }
+.tile:fullscreen .tile-body:is(:hover, :has(.kebab-menu, .tile-header :focus-visible)) .tile-header { opacity: 1; }
+
+/* Menu da câmera */
+.kebab { position: relative; }
+
+.kebab-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 10;
+  display: grid;
+  width: 248px;
+  max-height: calc(100cqh - 48px);
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-2);
+  box-shadow: var(--float);
+  overflow-y: auto;
+}
+
+.kebab-menu > button { justify-content: flex-start; gap: 10px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; text-align: left; }
+.kebab-menu > button .icon { color: var(--muted); }
+.kebab-menu > button:hover { background: var(--raise); }
+.kebab-menu > .danger, .kebab-menu > .danger .icon { color: var(--danger); }
+.kebab-menu > .danger:hover { background: rgba(255, 93, 93, 0.14); }
+.kebab-note { margin: 0; padding: 4px 10px 8px; color: var(--muted); font-size: 0.86rem; }
+
+.camera-identity { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 12px; margin: 0; padding: 6px 10px 8px; font-size: 0.86rem; }
+.camera-identity dt { color: var(--muted); }
+.camera-identity dd { margin: 0; overflow-wrap: anywhere; user-select: text; font-variant-numeric: tabular-nums; }
+.rename { display: flex; gap: 4px; padding: 4px 6px; }
+.rename input { flex: 1; min-width: 0; }
+
+.follow-menu { display: grid; gap: 8px; margin: 4px 0; padding: 8px 10px; border-block: 1px solid var(--hairline); }
+.follow-menu label { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; }
+.follow-menu label:has(input) { flex-flow: row-reverse nowrap; cursor: pointer; }
+.follow-menu select { width: 100%; }
+.follow-menu .kebab-note { padding: 0; }
+
+/* Conexão */
+.tile-config {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  gap: 8px;
+  padding: 12px 16px;
+  background: var(--panel);
+  overflow-y: auto;
+}
+
+.tile-config > * { flex: none; width: 100%; max-width: 320px; }
+.tile-config .suggestion { border-color: var(--accent); }
+.tile-config button[type='submit'] { border-color: transparent; background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.tile-config button[type='submit']:hover:not(:disabled) { background: #6b9eff; }
+.repeated { display: flex; flex-wrap: wrap; gap: 8px; }
+.repeated p { flex-basis: 100%; margin: 0; color: var(--warn); }
+.repeated button { flex: 1; }
+
+/* Painéis sobre o vídeo */
+.enh-panel, .cam-settings {
+  position: absolute;
+  top: var(--overlay-top);
+  right: 10px;
+  z-index: 4;
+  display: grid;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-2);
+  box-shadow: var(--float);
+}
+
+.enh-panel { gap: 8px; width: 220px; padding: 12px; }
+.enh-panel label { display: grid; grid-template-columns: 64px 1fr; align-items: center; gap: 8px; }
+
+.cam-settings {
+  gap: 12px;
+  width: min(340px, calc(100% - 20px));
+  max-height: calc(100% - var(--overlay-top) - 10px);
+  padding: 12px 16px 16px;
+  overflow-y: auto;
+}
+
+.cam-settings header { display: flex; align-items: center; justify-content: space-between; margin-right: -8px; }
+.cam-settings p { margin: 0; color: var(--muted); }
+.cam-settings p.error { color: var(--danger); }
+.cam-settings fieldset { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; }
+.cam-settings legend { padding: 4px 0 8px; color: var(--muted); }
+.cam-settings label { display: grid; grid-template-columns: 1fr 150px; align-items: center; gap: 8px; }
+.cam-settings .ruler { display: grid; gap: 4px; padding-bottom: 8px; }
+.cam-settings .ruler label { grid-template-columns: 1fr auto; }
+.ruler output { font-variant-numeric: tabular-nums; }
+.ruler .slider { grid-column: 1 / -1; width: 100%; }
+.ruler-ends { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; font-size: 0.86rem; line-height: 1.35; }
+.ruler-ends > span { display: grid; align-content: start; gap: 2px; }
+.ruler-ends > span > span { display: flex; gap: 4px; }
+.ruler-ends strong { font-weight: 500; }
+.ruler-good { color: var(--ok); }
+.ruler-bad { color: var(--warn); }
+
+/* Vídeo */
+.video { position: absolute; inset: 0; background: #000; overflow: hidden; }
+.video video { width: 100%; height: 100%; object-fit: contain; }
+.video-status { position: absolute; inset: 0; display: grid; place-content: center; margin: 0; color: var(--muted); text-align: center; }
+.dvr-video { position: absolute; inset: 0; background: #000; }
+
+.follow-status, .face-toast, .zoom-reset {
+  position: absolute;
+  z-index: 3;
+  min-height: 0;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--glass);
+  font-size: 0.86rem;
+}
+
+/* Embaixo: a data da câmera costuma ficar no alto. */
+.follow-status { bottom: 52px; left: 12px; color: var(--muted); pointer-events: none; }
+.follow-status.is-following { color: var(--ok); }
+.follow-status.is-stuck { color: var(--warn); }
+.face-toast { top: var(--overlay-top); right: 10px; color: var(--text); pointer-events: none; }
+.zoom-reset { bottom: 52px; left: 12px; z-index: 2; font-variant-numeric: tabular-nums; }
+/* O aviso do Seguir pessoa fica no mesmo canto. */
+.video:has(.follow-status) .zoom-reset { bottom: 86px; }
+
+/* Histórico */
+.dvr {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 28px 12px 10px;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.82));
+  opacity: 0;
+  pointer-events: none; /* o degradê passa por cima das setas e do alfinete */
+  transition: opacity 0.15s;
+}
+
+.tile-body:hover .dvr, .dvr:is(.in-history, :has(.dvr-save-msg, :focus-visible)) { opacity: 1; }
+.dvr > * { pointer-events: auto; }
+.dvr .icon-btn { color: var(--text); }
+.dvr-track { position: relative; flex: 1; display: flex; align-items: center; min-width: 0; }
+.dvr-slider { flex: 1; }
+
+/* Alinha as marcas ao curso do botão da régua, que tem 14px. */
+.dvr-markers { position: absolute; inset: 0 7px; pointer-events: none; }
+.dvr-marker { position: absolute; top: 50%; width: 3px; height: 12px; border-radius: 1.5px; background: var(--warn); transform: translate(-50%, -50%); }
+.dvr-time { min-width: 38px; text-align: right; font-size: 0.86rem; font-variant-numeric: tabular-nums; }
+.dvr-time:empty { display: none; }
+.dvr-btn { min-height: 28px; padding: 0 10px; border: 0; background: rgba(255, 255, 255, 0.12); font-size: 0.86rem; }
+.dvr-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.2); }
+.dvr-btn.live-btn.on { background: transparent; color: var(--ok); opacity: 1; }
+.dvr-save-msg { font-size: 0.86rem; white-space: nowrap; }
+
+/* Movimento da câmera (PTZ) */
+.ptz-overlay {
+  position: absolute;
+  top: var(--overlay-top);
+  right: 12px;
+  bottom: 52px;
+  z-index: 2;
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  max-width: calc(100% - 24px);
+  opacity: 0;
+  pointer-events: none; /* a área vazia não pode bloquear o zoom */
+  transition: opacity 0.15s;
+}
+
+/* :focus-visible: depois de um clique, o controle some assim que o mouse sai. */
+.tile-body:hover .ptz-overlay,
+.ptz-overlay:has(:focus-visible, .ptz-presets-menu) { opacity: 1; }
+
+.ptz-pad, .ptz-presets > * { pointer-events: auto; }
+.ptz-pad { position: relative; width: 108px; height: 108px; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 50%; background: var(--glass); }
+.ptz-center { position: absolute; inset: 38px; border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 50%; background: rgba(255, 255, 255, 0.08); }
+
+.ptz-btn { width: 34px; min-height: 34px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: rgba(255, 255, 255, 0.85); }
+.ptz-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.16); color: #fff; }
+.ptz-btn:active:not(:disabled) { background: var(--accent); color: var(--on-accent); transform: scale(0.94); }
+.ptz-pad .ptz-btn { position: absolute; }
+.ptz-up { top: 3px; left: 36px; }
+.ptz-down { bottom: 3px; left: 36px; }
+.ptz-left { top: 36px; left: 3px; }
+.ptz-right { top: 36px; right: 3px; }
+
+/* O botão e o menu entram direto na linha do controle. */
+.ptz-presets { display: contents; }
+.ptz-presets .ptz-presets-toggle { flex: none; border: 1px solid rgba(255, 255, 255, 0.14); background: var(--glass); }
+.ptz-presets .ptz-presets-toggle[aria-expanded='true'] { border-color: var(--accent); color: var(--accent); }
+
+.ptz-presets-menu {
+  order: -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  min-width: 0;
+  max-height: 100%;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-2);
+  box-shadow: var(--float);
+  overflow-y: auto;
+  transform-origin: bottom right;
+  transition: opacity 0.15s, transform 0.15s var(--ease);
+
+  @starting-style { opacity: 0; transform: scale(0.96); }
+}
+
+.ptz-presets-menu button { padding: 0 10px; border: 0; border-radius: 6px; background: transparent; }
+.ptz-presets-menu button:hover:not(:disabled) { background: var(--raise); }
+.ptz-presets-menu input { width: 150px; min-width: 0; }
+.ptz-preset { display: flex; gap: 2px; min-width: 0; }
+
+.ptz-preset button:first-child {
+  flex: 1;
+  display: block;
+  min-width: 0;
+  max-width: 180px;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ptz-preset button:last-child, .ptz-preset-add { color: var(--muted); }
+.ptz-preset button:last-child:hover:not(:disabled), .ptz-preset-add:hover { color: var(--text); }
+.ptz-preset-add { justify-content: flex-start; white-space: nowrap; }
+
+/* Zoom digital por área */
+.zoom-box { position: absolute; inset: 0; overflow: hidden; cursor: crosshair; touch-action: none; user-select: none; }
+.zoom-box.is-zoomed { cursor: grab; }
+.zoom-content { position: relative; width: 100%; height: 100%; transform-origin: 0 0; }
+.zoom-selection { position: absolute; border: 1.5px dashed #60a5fa; background: rgba(96, 165, 250, 0.16); pointer-events: none; }

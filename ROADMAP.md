@@ -39,10 +39,12 @@ O histórico continua na memória, e não em disco. Gravar o dia todo escreveria
 
 ## 2. Visual
 
-- [ ] Tirar os controles do player de cima da data da câmera. Hoje os dois ficam ilegíveis.
-- [ ] Remover o menu em inglês do topo da janela (`File`, `Edit`, `View`, `Window`).
-- [ ] Aproveitar melhor a janela. Com 2 câmeras, metade dela fica vazia e sobram faixas pretas dos lados do vídeo.
-- [ ] Trocar "2 player(es)" por "2 câmeras".
+- [x] Tirar os controles do player de cima da data da câmera. Cada câmera ganhou uma barra própria, fora do vídeo.
+- [x] Remover o menu em inglês do topo da janela (`File`, `Edit`, `View`, `Window`).
+- [x] Aproveitar melhor a janela. A grade se ajusta ao número de câmeras, e cada uma fica do tamanho do próprio vídeo.
+- [x] Trocar "2 player(es)" por "Câmeras 2".
+- [x] Fechar a janela sem parar as câmeras, com ícone ao lado do relógio.
+- [x] Ligar e desligar as fotos automáticas.
 
 ## 3. Landing page
 

@@ -17,9 +17,11 @@ import type { CameraAlarm, CameraIdentity, CameraInfo, NearbyCamera } from '../t
 import { CameraIdentityMenu } from './CameraIdentityMenu'
 import { CameraSettings } from './CameraSettings'
 import { FollowMenu } from './FollowMenu'
+import { Icon } from './Icon'
 import { PortField } from './PortField'
 import { PtzPad } from './PtzPad'
 import { PtzPresets } from './PtzPresets'
+import { Slider } from './Slider'
 import { VideoPlayer } from './VideoPlayer'
 
 const ALARM_LABELS: Record<CameraAlarm['status'], string> = {
@@ -255,7 +257,7 @@ export function CameraTile({
 
   const passwordHint = () => {
     if (isPasswordRefused) return 'Digite a senha do aparelho no iCSee'
-    return hasSavedPassword ? 'Senha salva ✓ (digite só se ela mudou)' : 'Senha'
+    return hasSavedPassword ? 'Senha salva (digite só se ela mudou)' : 'Senha'
   }
 
   const disconnect = async () => {
@@ -336,12 +338,13 @@ export function CameraTile({
           <span className={`dot dot-${state}`} title={live ? 'Ao vivo' : camera ? 'Conectando' : 'Desconectada'} />
           <strong title={traceable}>{title}</strong>
           {identity.alias && realName && <span className="real-name">{realName}</span>}
-          {live && <span className="badge-live">AO VIVO</span>}
-          {motion && <span className="badge-motion">{alarm?.person ? 'PESSOA' : 'MOVIMENTO'}</span>}
+          {live && <span className="badge-live">Ao vivo</span>}
+          {motion && <span className="badge-motion">{alarm?.person ? 'Pessoa' : 'Movimento'}</span>}
           <span className="tile-actions">
             {live && (
               <select
                 title="Melhoria de imagem"
+                aria-label="Melhoria de imagem"
                 value={enhance.mode}
                 onChange={(e) => changeMode(e.target.value as EnhanceMode)}
               >
@@ -353,7 +356,12 @@ export function CameraTile({
               </select>
             )}
             {camera && camera.profiles.length > 1 && (
-              <select value={token} onChange={(e) => changeProfile(e.target.value)}>
+              <select
+                title="Qualidade do vídeo"
+                aria-label="Qualidade do vídeo"
+                value={token}
+                onChange={(e) => changeProfile(e.target.value)}
+              >
                 {camera.profiles.map((p) => (
                   <option key={p.token} value={p.token}>
                     {p.name}
@@ -361,12 +369,18 @@ export function CameraTile({
                 ))}
               </select>
             )}
-            <button className="icon-btn" title="Capturar imagem" disabled={!live} onClick={snapshot}>
-              📷
+            <button className="icon-btn" title="Tirar foto" aria-label="Tirar foto" disabled={!live} onClick={snapshot}>
+              <Icon name="camera" />
             </button>
             <div className="kebab" ref={menuRef}>
-              <button className="icon-btn" title="Mais opções" onClick={() => setMenuOpen((v) => !v)}>
-                ⋮
+              <button
+                className="icon-btn"
+                title="Mais opções"
+                aria-label="Mais opções"
+                aria-expanded={menuOpen}
+                onClick={() => setMenuOpen((v) => !v)}
+              >
+                <Icon name="more" />
               </button>
               {menuOpen && (
                 <div className="kebab-menu">
@@ -386,7 +400,8 @@ export function CameraTile({
                       setMenuOpen(false)
                     }}
                   >
-                    ⛶ Tela cheia
+                    <Icon name="fullscreen" />
+                    Tela cheia
                   </button>
                   {camera && <FollowMenu cameraId={sessionId} settings={follow} onChange={changeFollow} />}
                   {camera && isPasswordRefused && (
@@ -401,7 +416,8 @@ export function CameraTile({
                         setMenuOpen(false)
                       }}
                     >
-                      ◐ Ajustes da câmera
+                      <Icon name="sliders" />
+                      Ajustes da câmera
                     </button>
                   )}
                   <button
@@ -410,7 +426,8 @@ export function CameraTile({
                       setMenuOpen(false)
                     }}
                   >
-                    ⚙ Conexão
+                    <Icon name="plug" />
+                    Conexão
                   </button>
                   <button
                     className="danger"
@@ -419,7 +436,8 @@ export function CameraTile({
                       onClose()
                     }}
                   >
-                    ✕ Remover player
+                    <Icon name="trash" />
+                    Remover câmera
                   </button>
                 </div>
               )}
@@ -427,107 +445,108 @@ export function CameraTile({
           </span>
         </div>
 
-        {camera && token && (
-          <>
-            <VideoPlayer
-              key={`${sessionId}|${token}`}
-              cameraId={sessionId}
-              cameraName={traceable}
-              profileToken={token}
-              loginCount={loginCount}
-              renewSession={renewSession}
-              cameraMotion={alarm && isAlarmReliable(alarm) ? alarm.motion : null}
-              cameraPerson={alarm?.person ?? false}
-              follow={follow}
-              onError={setError}
-              onLive={setLive}
-              onMotion={setMotion}
-              filter={filter}
-            />
-            {enhance.mode === 'manual' && panelOpen && (
-              <div className="enh-panel">
-                {(
-                  [
-                    ['brightness', 'Brilho', 0.5, 2, 0.05],
-                    ['contrast', 'Contraste', 0.5, 2, 0.05],
-                    ['sharp', 'Nitidez', 0, 3, 1],
-                  ] as const
-                ).map(([field, label, min, max, step]) => (
-                  <label key={field}>
-                    <span>{label}</span>
-                    <input
-                      type="range"
-                      min={min}
-                      max={max}
-                      step={step}
-                      value={enhance.manual[field]}
-                      onChange={(e) => changeManual(field, Number(e.target.value))}
-                    />
-                  </label>
-                ))}
+        <div className="tile-view">
+          {camera && token && (
+            <>
+              <VideoPlayer
+                key={`${sessionId}|${token}`}
+                cameraId={sessionId}
+                cameraName={traceable}
+                profileToken={token}
+                loginCount={loginCount}
+                renewSession={renewSession}
+                cameraMotion={alarm && isAlarmReliable(alarm) ? alarm.motion : null}
+                cameraPerson={alarm?.person ?? false}
+                follow={follow}
+                onError={setError}
+                onLive={setLive}
+                onMotion={setMotion}
+                filter={filter}
+              />
+              {enhance.mode === 'manual' && panelOpen && (
+                <div className="enh-panel">
+                  {(
+                    [
+                      ['brightness', 'Brilho', 0.5, 2, 0.05],
+                      ['contrast', 'Contraste', 0.5, 2, 0.05],
+                      ['sharp', 'Nitidez', 0, 3, 1],
+                    ] as const
+                  ).map(([field, label, min, max, step]) => (
+                    <label key={field}>
+                      <span>{label}</span>
+                      <Slider
+                        min={min}
+                        max={max}
+                        step={step}
+                        value={enhance.manual[field]}
+                        onChange={(e) => changeManual(field, Number(e.target.value))}
+                      />
+                    </label>
+                  ))}
+                </div>
+              )}
+              <div className="ptz-overlay">
+                <PtzPresets key={identity.serial} cameraId={sessionId} profileToken={token} onError={setError} />
+                <PtzPad cameraId={sessionId} profileToken={token} onError={setError} />
               </div>
-            )}
-            <div className="ptz-overlay">
-              <PtzPresets key={identity.serial} cameraId={sessionId} profileToken={token} onError={setError} />
-              <PtzPad cameraId={sessionId} profileToken={token} onError={setError} />
-            </div>
-            {settingsOpen && (
-              <CameraSettings key={loginCount} cameraId={sessionId} onClose={() => setSettingsOpen(false)} />
-            )}
-          </>
-        )}
+              {settingsOpen && (
+                <CameraSettings key={loginCount} cameraId={sessionId} onClose={() => setSettingsOpen(false)} />
+              )}
+            </>
+          )}
 
-        {busy && !camera && <p className="video-status">Conectando…</p>}
+          {busy && !camera && <p className="video-status">Conectando…</p>}
 
-        {showConfig && (
-          <form className="tile-config" onSubmit={connect} onChange={stopRetrying}>
-            {suggestions.map((c) => (
-              <button
-                key={c.host}
-                type="button"
-                className="suggestion"
-                disabled={busy}
-                onClick={() => {
-                  setHost(c.host)
-                  void connectTo(c.host)
-                }}
-              >
-                Conectar em {c.host}
-                {c.name && ` (${c.name})`}
-                {findOther(c.host) && ' — já está na tela'}
-              </button>
-            ))}
-            <input placeholder="IP" value={host} onChange={(e) => setHost(e.target.value)} />
-            <PortField port={port} onChange={setPort} />
-            <input placeholder="Usuário" value={user} onChange={(e) => setUser(e.target.value)} />
-            <input
-              type="password"
-              placeholder={passwordHint()}
-              autoComplete="off"
-              value={pass}
-              onChange={(e) => setPass(e.target.value)}
-            />
-            {otherKey && (
-              <div className="repeated" role="alert" ref={scrollToNotice}>
-                <p>Esta câmera já está em outro player.</p>
-                <button type="button" onClick={() => onShowOther(otherKey)}>
-                  Mostrar o outro
+          {showConfig && (
+            <form className="tile-config" onSubmit={connect} onChange={stopRetrying}>
+              {suggestions.map((c) => (
+                <button
+                  key={c.host}
+                  type="button"
+                  className="suggestion"
+                  disabled={busy}
+                  onClick={() => {
+                    setHost(c.host)
+                    void connectTo(c.host)
+                  }}
+                >
+                  Conectar em {c.host}
+                  {c.name && ` (${c.name})`}
+                  {findOther(c.host) && ' — já está na tela'}
                 </button>
-                <button type="button" disabled={busy} onClick={() => connectTo(host, true)}>
-                  Conectar mesmo assim
-                </button>
-              </div>
-            )}
-            <button type="submit" disabled={busy || !host}>
-              {busy ? 'Conectando…' : hasSavedPassword && !pass ? 'Reconectar com a senha salva' : 'Conectar'}
-            </button>
-            {camera && (
-              <button type="button" onClick={disconnect}>
-                Desconectar
+              ))}
+              <input placeholder="IP" value={host} onChange={(e) => setHost(e.target.value)} />
+              <PortField port={port} onChange={setPort} />
+              <input placeholder="Usuário" value={user} onChange={(e) => setUser(e.target.value)} />
+              <input
+                type="password"
+                placeholder={passwordHint()}
+                autoComplete="off"
+                value={pass}
+                onChange={(e) => setPass(e.target.value)}
+              />
+              {otherKey && (
+                <div className="repeated" role="alert" ref={scrollToNotice}>
+                  <p>Esta câmera já está na tela.</p>
+                  <button type="button" onClick={() => onShowOther(otherKey)}>
+                    Mostrar
+                  </button>
+                  <button type="button" disabled={busy} onClick={() => connectTo(host, true)}>
+                    Conectar mesmo assim
+                  </button>
+                </div>
+              )}
+              <button type="submit" disabled={busy || !host}>
+                {busy ? 'Conectando…' : hasSavedPassword && !pass ? 'Reconectar com a senha salva' : 'Conectar'}
               </button>
-            )}
-          </form>
-        )}
+              {camera && (
+                <button type="button" onClick={disconnect}>
+                  Desconectar
+                </button>
+              )}
+            </form>
+          )}
+        </div>
       </div>
 
       {error && (
