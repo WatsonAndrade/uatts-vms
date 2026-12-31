@@ -36,6 +36,15 @@ export function addCaptureEvent(
   listeners.forEach((l) => l())
 }
 
+export function setEventThumbnail(cameraId: string, time: number, thumbnail: Blob): void {
+  events = events.map((event) => {
+    if (event.cameraId !== cameraId || event.time !== time) return event
+    URL.revokeObjectURL(event.thumbnail)
+    return { ...event, thumbnail: URL.createObjectURL(thumbnail) }
+  })
+  listeners.forEach((l) => l())
+}
+
 function subscribe(listener: () => void): () => void {
   listeners.add(listener)
   return () => listeners.delete(listener)

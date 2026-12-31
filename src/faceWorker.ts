@@ -102,7 +102,7 @@ async function findPeople(frame: ImageBitmap): Promise<PersonBox[]> {
   return decodePeople(results[detector.outputNames[0]].data as Float32Array, scale)
 }
 
-async function detect(frame: ImageBitmap): Promise<FaceCandidate | null> {
+async function detect(frame: ImageBitmap): Promise<Omit<FaceCandidate, 'takenAt'> | null> {
   // O maior rosto é o mais perto da câmera.
   const [face] = (await findFaces(frame)).sort((a, b) => b.width * b.height - a.width * a.height)
   if (!face || face.height < MIN_FACE_HEIGHT) return null

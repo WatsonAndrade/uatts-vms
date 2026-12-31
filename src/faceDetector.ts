@@ -8,6 +8,8 @@ export interface FaceCandidate extends FaceQuality {
   image: ImageBitmap
   /** Onde está o rosto, com margem. */
   area: Area
+  /** Epoch ms. */
+  takenAt: number
 }
 
 export interface Photo {
@@ -21,7 +23,7 @@ type FaceTask = { task: 'detect' } | { task: 'people' } | { task: 'photo'; area:
 export type FaceRequest = FaceTask & { id: number; image: ImageBitmap }
 
 export type FaceReply =
-  | { id: number; candidate: FaceCandidate | null }
+  | { id: number; candidate: Omit<FaceCandidate, 'takenAt'> | null }
   | { id: number; people: PersonBox[] }
   | { id: number; photo: Photo }
   | { id: number; error: string }
@@ -66,8 +68,9 @@ function ask(task: FaceTask, image: ImageBitmap): Promise<FaceReply> {
 
 export async function detectFaceCandidate(video: HTMLVideoElement): Promise<FaceCandidate | null> {
   if (!video.videoWidth || !video.videoHeight) return null
+  const takenAt = Date.now()
   const reply = await ask({ task: 'detect' }, await createImageBitmap(video))
-  return 'candidate' in reply ? reply.candidate : null
+  return 'candidate' in reply && reply.candidate ? { ...reply.candidate, takenAt } : null
 }
 
 export async function detectPeople(video: HTMLVideoElement): Promise<PersonBox[]> {
@@ -77,9 +80,10 @@ export async function detectPeople(video: HTMLVideoElement): Promise<PersonBox[]
 
 /** O quadro atual, sem procurar rosto. */
 export async function captureScene(video: HTMLVideoElement): Promise<FaceCandidate> {
+  const takenAt = Date.now()
   const image = await createImageBitmap(video)
   const area = { x: 0, y: 0, width: image.width, height: image.height }
-  return { image, area, faceHeight: 0, sharpness: 0 }
+  return { image, area, takenAt, faceHeight: 0, sharpness: 0 }
 }
 
 export async function takePhoto({ image, area }: FaceCandidate): Promise<Photo> {

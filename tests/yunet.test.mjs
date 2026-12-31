@@ -4,7 +4,7 @@ import test from 'node:test'
 import * as ort from 'onnxruntime-web/wasm'
 import { loadSource } from './loadSource.mjs'
 
-const { decodeFaces, isBetterFace, isWorthSaving, toModelInput } = await loadSource('../src/yunet.ts')
+const { decodeFaces, isBetterFace, isSamePhoto, isWorthSaving, toModelInput } = await loadSource('../src/yunet.ts')
 const SIZE = 64
 
 function emptyOutputs() {
@@ -62,6 +62,13 @@ test('salva outra foto logo depois só se a pessoa chegou bem mais perto', () =>
   assert.equal(isWorthSaving({ faceHeight: 200, sharpness: 1 }, saved, 5_000), true)
   assert.equal(isWorthSaving({ faceHeight: 70, sharpness: 999 }, saved, 5_000), false)
   assert.equal(isWorthSaving({ faceHeight: 40, sharpness: 1 }, saved, 12_000), true) // foto antiga: vale qualquer rosto
+})
+
+test('rosto do mesmo instante da foto salva não vira outra foto', () => {
+  const saved = { at: 10_050, takenAt: 10_000, faceHeight: 0 }
+  assert.equal(isSamePhoto(10_000, saved), true)
+  assert.equal(isSamePhoto(10_060, saved), true)
+  assert.equal(isSamePhoto(12_000, saved), false)
 })
 
 test('o modelo incluído no app tem as saídas esperadas e não vê rosto em imagem lisa', async () => {

@@ -1,8 +1,8 @@
 import { type RefObject, useCallback, useEffect, useRef, useState } from 'react'
-import { addCaptureEvent } from '../eventStore'
+import { addCaptureEvent, setEventThumbnail } from '../eventStore'
 import { type FaceCandidate, captureScene, detectFaceCandidate, takePhoto } from '../faceDetector'
 import { api } from '../services/api'
-import { type SavedFace, isBetterFace, isWorthSaving } from '../yunet'
+import { type SavedFace, isBetterFace, isSamePhoto, isWorthSaving } from '../yunet'
 
 const CAPTURE_COOLDOWN_MS = 15_000
 // O aviso da câmera liga e desliga com a mesma pessoa na sala: só uma ausência maior conta como outra visita.
@@ -51,7 +51,7 @@ export function useMotionCapture(
   const motionActive = cameraMotion ?? imageMotion
   const [lastCapture, setLastCapture] = useState<string | null>(null)
   const [motionMarkers, setMotionMarkers] = useState<number[]>([])
-  const lastSaved = useRef<SavedFace>({ at: 0, faceHeight: 0 })
+  const lastSaved = useRef<SavedFace>({ at: 0, takenAt: 0, faceHeight: 0 })
   const visitStart = useRef(0)
   const absentSince = useRef(0)
   const isPresent = motionActive || cameraPerson
@@ -59,13 +59,16 @@ export function useMotionCapture(
   const save = useCallback(
     async (candidate: FaceCandidate) => {
       const previous = lastSaved.current
-      const current = { at: Date.now(), faceHeight: candidate.faceHeight }
+      const { takenAt, faceHeight } = candidate
+      const isSaved = isSamePhoto(takenAt, previous)
+      const current = isSaved ? { ...previous, faceHeight } : { at: Date.now(), takenAt, faceHeight }
       lastSaved.current = current
-      const name = `pessoa-${new Date().toISOString().replace(/[:.]/g, '-')}.jpg`
+      const name = `pessoa-${new Date(takenAt).toISOString().replace(/[:.]/g, '-')}.jpg`
       try {
         const { photo, thumbnail } = await takePhoto(candidate)
+        if (isSaved) return setEventThumbnail(sessionId, previous.takenAt, thumbnail)
         const path = await api.saveCapture(name, await photo.arrayBuffer())
-        addCaptureEvent({ cameraId: sessionId, cameraName, time: Date.now() }, photo, thumbnail)
+        addCaptureEvent({ cameraId: sessionId, cameraName, time: takenAt }, photo, thumbnail)
         setLastCapture(path)
         setTimeout(() => setLastCapture(null), 6000)
       } catch {

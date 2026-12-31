@@ -22,6 +22,7 @@ const MIN_SCORE = 0.7
 const MAX_OVERLAP = 0.3
 const SIMILAR_SIZE = 1.2
 const MUCH_CLOSER = 1.5
+const SAME_PHOTO_MS = 500
 
 export function toModelInput(rgba: Uint8ClampedArray): Float32Array {
   const count = rgba.length / 4
@@ -69,12 +70,19 @@ export function decodeFaces(outputs: Record<string, Float32Array>, inputWidth: n
 export interface SavedFace {
   /** Epoch ms. */
   at: number
+  /** Quando a câmera mostrou o quadro, em epoch ms. */
+  takenAt: number
   faceHeight: number
 }
 
 // Se já há foto depois de `since`, só vale outra de quem chegou bem mais perto.
 export function isWorthSaving(face: FaceQuality, saved: SavedFace, since: number): boolean {
   return saved.at < since || face.faceHeight >= saved.faceHeight * MUCH_CLOSER
+}
+
+/** A busca começa no quadro da foto da cena e pode escolher justo ele, segundos depois. */
+export function isSamePhoto(takenAt: number, saved: SavedFace): boolean {
+  return Math.abs(takenAt - saved.takenAt) < SAME_PHOTO_MS
 }
 
 // O tamanho pesa mais: um rosto distante pode ser nítido e ainda assim irreconhecível.
