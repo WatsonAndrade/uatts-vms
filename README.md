@@ -93,3 +93,7 @@ npm run typecheck
 - [dbuezas/icsee-ptz](https://github.com/dbuezas/icsee-ptz): referência para o protocolo DVRIP.
 - [go2rtc](https://github.com/AlexxIT/go2rtc) e [FFmpeg](https://ffmpeg.org): transmissão e gravação do vídeo.
 - [BlazeFace](https://github.com/tensorflow/tfjs-models/tree/master/blazeface) e [UpscalerJS](https://github.com/thekevinscott/UpscalerJS): detecção e melhoria das fotos de rosto.
+
+## Licença
+
+[MIT](LICENSE). Os modelos de IA em `public/models` têm licença própria, incluída em cada pasta: BlazeFace (Apache 2.0) e UpscalerJS (MIT).
