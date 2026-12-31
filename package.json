@@ -1,0 +1,36 @@
+{
+  "name": "ucam",
+  "productName": "uCam",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Visualizador de câmeras IP (ONVIF e iCSee) com histórico, alarme e PTZ",
+  "main": "dist-electron/main.js",
+  "scripts": {
+    "dev": "concurrently -k \"vite\" \"npm:dev:electron\"",
+    "dev:electron": "tsc -p tsconfig.electron.json && wait-on tcp:5273 && cross-env VITE_DEV_SERVER_URL=http://localhost:5273 electron .",
+    "build": "tsc -p tsconfig.electron.json && tsc -p tsconfig.json && vite build",
+    "start": "electron .",
+    "test": "tsc -p tsconfig.electron.json && node --test tests/*.test.mjs",
+    "typecheck": "tsc -p tsconfig.electron.json --noEmit && tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@tensorflow-models/blazeface": "^0.1.0",
+    "@tensorflow/tfjs": "^4.22.0",
+    "onvif": "^0.7.4",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "upscaler": "^1.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "concurrently": "^9.1.0",
+    "cross-env": "^7.0.3",
+    "electron": "^45.3.1",
+    "typescript": "^5.7.0",
+    "vite": "^6.0.0",
+    "wait-on": "^8.0.1"
+  }
+}
