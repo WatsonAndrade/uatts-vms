@@ -1,4 +1,4 @@
-import { type Fragment, type Header, buildMp4, createReader } from './fmp4'
+import { type Fragment, type Header, type Part, alignTracks, buildMp4, createReader } from './fmp4'
 
 const SEGMENT_SECONDS = 5
 const HISTORY_SECONDS = 5 * 60
@@ -22,10 +22,11 @@ export interface HistoryState {
 /** Vídeo contínuo: uma queda da câmera começa outro. */
 export interface Take {
   header: Header
-  fragments: Fragment[]
+  parts: Part[]
 }
 
-interface Segment extends SegmentInfo, Take {
+interface Segment extends SegmentInfo, Part {
+  header: Header
   take: number
   end: number
   bytes: number
@@ -57,8 +58,7 @@ export function createHistory(onChange: (state: HistoryState) => void, now: () =
 
   const closeSegment = () => {
     if (!current) return
-    const scale = current.header.timescales.get(current.header.videoTrack) ?? 1
-    segments = [...segments, { ...current, seconds: (current.end - current.fragments[0].time) / scale }]
+    segments = [...segments, { ...current, ...alignTracks(current.header, current.fragments) }]
     current = null
     trim()
     publish()
@@ -115,14 +115,14 @@ export function createHistory(onChange: (state: HistoryState) => void, now: () =
     },
     read(id: number): Buffer | null {
       const segment = segments.find((s) => s.id === id)
-      return segment ? buildMp4(segment.header, segment.fragments) : null
+      return segment ? buildMp4(segment.header, [segment]) : null
     },
     /** Tudo que há para salvar, inclusive o trecho que ainda está gravando. */
     takes(): Take[] {
-      const all = current ? [...segments, current] : segments
+      const all = current ? [...segments, { ...current, ...alignTracks(current.header, current.fragments) }] : segments
       return [...new Set(all.map((s) => s.take))].map((number) => {
         const parts = all.filter((s) => s.take === number)
-        return { header: parts[0].header, fragments: parts.flatMap((s) => s.fragments) }
+        return { header: parts[0].header, parts }
       })
     },
   }

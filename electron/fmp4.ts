@@ -131,19 +131,51 @@ export function createReader(onHeader: (header: Header) => void, onFragment: (fr
   }
 }
 
-/** Monta um MP4 que começa no zero, sem tocar na imagem nem no som. */
-export function buildMp4(header: Header, fragments: Fragment[]): Buffer {
-  const first = fragments[0]
-  const startSeconds = first.time / (header.timescales.get(first.track) ?? 1)
-  const shifted = fragments.flatMap((fragment) => {
-    const start = Math.round(startSeconds * (header.timescales.get(fragment.track) ?? 1))
-    const time = fragment.time - start
-    if (time < 0) return [] // som de antes do primeiro quadro
-    const data = Buffer.from(fragment.data)
-    const tfdt = timeBox(data)
-    if (data[tfdt.body] === 1) data.writeBigUInt64BE(BigInt(time), tfdt.body + 4)
-    else data.writeUInt32BE(time, tfdt.body + 4)
-    return [data]
+/** Imagem e som no mesmo relógio, começando no zero. */
+export interface Part {
+  fragments: Fragment[]
+  seconds: number
+}
+
+// Diferença maior que esta entre imagem e som é falha de um deles, não relógio atrasado.
+const MAX_CLOCK_DRIFT = 0.2
+
+// Câmeras XM contam o tempo da imagem uns 6% devagar; o do som anda certo. Em horas isso vira minutos,
+// e o player congelava a imagem esperando o som. A imagem é esticada para durar o mesmo que ele.
+export function alignTracks(header: Header, fragments: Fragment[]): Part {
+  const scaleOf = (fragment: Fragment) => header.timescales.get(fragment.track) ?? 1
+  const video = fragments.filter((f) => f.track === header.videoTrack)
+  const audio = fragments.filter((f) => f.track !== header.videoTrack)
+  const span = (track: Fragment[]) => {
+    const last = track.at(-1)
+    return last ? (last.time + last.duration - track[0].time) / scaleOf(last) : 0
+  }
+  const videoSeconds = span(video)
+  const ratio = span(audio) / videoSeconds
+  const stretch = Math.abs(ratio - 1) <= MAX_CLOCK_DRIFT ? ratio : 1
+  const seconds = videoSeconds * stretch
+  const aligned = fragments.flatMap((fragment) => {
+    const isVideo = fragment.track === header.videoTrack
+    const time = Math.round((fragment.time - (isVideo ? video : audio)[0].time) * (isVideo ? stretch : 1))
+    return time >= 0 && time < seconds * scaleOf(fragment) ? [{ ...fragment, time }] : []
+  })
+  return { fragments: aligned, seconds }
+}
+
+/** Monta um MP4 com as partes em sequência, sem tocar na imagem nem no som. */
+export function buildMp4(header: Header, parts: Part[]): Buffer {
+  let start = 0
+  const shifted = parts.flatMap(({ fragments, seconds }) => {
+    const partStart = start
+    start += seconds
+    return fragments.map((fragment) => {
+      const time = fragment.time + Math.round(partStart * (header.timescales.get(fragment.track) ?? 1))
+      const data = Buffer.from(fragment.data)
+      const tfdt = timeBox(data)
+      if (data[tfdt.body] === 1) data.writeBigUInt64BE(BigInt(time), tfdt.body + 4)
+      else data.writeUInt32BE(time, tfdt.body + 4)
+      return data
+    })
   })
   return Buffer.concat([header.data, ...shifted])
 }

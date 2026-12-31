@@ -11,12 +11,6 @@ function ffmpegPath(): string {
   return path.join(base, 'bin', 'ffmpeg.exe')
 }
 
-function secondsOf({ header, fragments }: Take): number {
-  const video = fragments.filter((f) => f.track === header.videoTrack)
-  const last = video[video.length - 1]
-  return (last.time + last.duration - video[0].time) / (header.timescales.get(header.videoTrack) ?? 1)
-}
-
 const COPY_VIDEO = ['-c:v', 'copy']
 const AUDIO = ['-c:a', 'aac', '-b:a', '96k']
 
@@ -62,12 +56,12 @@ function runFfmpeg(args: string[], output: string, seconds: number, onProgress: 
 export async function writeClip(takes: Take[], output: string, onProgress: (percent: number) => void): Promise<void> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uatts-vms-clip-'))
   try {
-    const files = takes.map(({ header, fragments }, i) => {
+    const files = takes.map(({ header, parts }, i) => {
       const file = path.join(dir, `take${i}.mp4`)
-      fs.writeFileSync(file, buildMp4(header, fragments))
+      fs.writeFileSync(file, buildMp4(header, parts))
       return file
     })
-    const seconds = takes.reduce((sum, take) => sum + secondsOf(take), 0)
+    const seconds = takes.flatMap((take) => take.parts).reduce((sum, part) => sum + part.seconds, 0)
     await runFfmpeg(joinArgs(files, takes, path.join(dir, 'takes.txt')), output, seconds, onProgress)
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })

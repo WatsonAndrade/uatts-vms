@@ -4,7 +4,7 @@ import fmp4 from '../dist-electron/fmp4.js'
 import history from '../dist-electron/history.js'
 import { footage, header, sound, video } from './fakeMp4.mjs'
 
-const { createReader } = fmp4
+const { buildMp4, createReader } = fmp4
 const { createHistory, keepRecording } = history
 
 function setup() {
@@ -12,6 +12,8 @@ function setup() {
   const recorder = createHistory((state) => states.push(state), () => 1000)
   return { recorder, last: () => states.at(-1) }
 }
+
+const countOf = (take) => take.parts.flatMap((part) => part.fragments).length
 
 function parse(mp4) {
   const fragments = []
@@ -51,19 +53,56 @@ test('corta em quadro inteiro, depois de 5 segundos', () => {
 test('espera um quadro inteiro para começar', () => {
   const { recorder } = setup()
   recorder.begin()(Buffer.concat([header(), video(0), video(0.5), video(1, { key: true }), video(1.5)]))
-  assert.equal(recorder.takes()[0].fragments.length, 2)
+  assert.equal(countOf(recorder.takes()[0]), 2)
 })
 
-test('cada trecho começa no zero e descarta som anterior', () => {
+/** Imagem com o relógio 6% atrasado e som no tempo certo, como nas câmeras XM. */
+function driftingFootage(from, to) {
+  const frames = Array.from({ length: (to - from) * 2 }, (_, i) => from + i / 2)
+  return frames.flatMap((t, i) => [video(t * 0.94, { key: i % 4 === 0, duration: 0.47 }), sound(t)])
+}
+
+const secondsOf = (fragment) => fragment.time / (fragment.track === 1 ? 90_000 : 8000)
+const lastOf = (fragments, track) => secondsOf(fragments.filter((f) => f.track === track).at(-1))
+
+test('cada trecho começa no zero, imagem e som', () => {
   const { recorder } = setup()
   const write = recorder.begin()
-  write(Buffer.concat([header({ audio: true }), ...footage(100, 106), video(106, { key: true }), sound(105.8), sound(106.5)]))
+  write(Buffer.concat([header({ audio: true }), ...driftingFootage(100, 120)]))
+  const [picture, audio] = parse(recorder.read(1))
+  assert.deepEqual([picture.track, picture.time], [1, 0])
+  assert.deepEqual([audio.track, audio.time], [2, 0])
+})
+
+test('imagem com relógio atrasado termina junto com o som, mesmo depois de horas', () => {
+  const { recorder, last } = setup()
+  const write = recorder.begin()
+  write(Buffer.concat([header({ audio: true }), ...driftingFootage(9000, 9020)]))
+  const { id, seconds } = last().segments.at(-1)
+  const fragments = parse(recorder.read(id))
+  assert.ok(Math.abs(seconds - 6) < 0.01, `${seconds} s`)
+  assert.ok(Math.abs(lastOf(fragments, 1) - 5.5) < 0.01, `imagem ${lastOf(fragments, 1)}`)
+  assert.equal(lastOf(fragments, 2), 5.5)
+})
+
+test('vídeo salvo mantém imagem e som juntos do começo ao fim', () => {
+  const { recorder } = setup()
+  recorder.begin()(Buffer.concat([header({ audio: true }), ...driftingFootage(9000, 9060)]))
+  const [take] = recorder.takes()
+  const fragments = parse(buildMp4(take.header, take.parts))
+  assert.equal(fragments.length, 240)
+  assert.ok(Math.abs(lastOf(fragments, 1) - 59.5) < 0.05, `imagem ${lastOf(fragments, 1)}`)
+  assert.ok(Math.abs(lastOf(fragments, 2) - 59.5) < 0.05, `som ${lastOf(fragments, 2)}`)
+})
+
+test('som que salta no tempo não estica o trecho', () => {
+  const { recorder, last } = setup()
+  const write = recorder.begin()
+  write(Buffer.concat([header({ audio: true }), video(0, { key: true }), sound(0), video(0.5), sound(400)]))
+  write(Buffer.concat(footage(1, 7).slice(0, -1)))
   recorder.end()
-  assert.deepEqual(parse(recorder.read(1)).map((f) => [f.track, f.time]), [
-    [1, 0],
-    [2, 4000],
-  ])
-  assert.equal(recorder.read(99), null)
+  assert.ok(last().segments[0].seconds < 8)
+  assert.deepEqual(parse(recorder.read(0)).filter((f) => f.track === 2).map((f) => f.time), [0])
 })
 
 test('guarda 5 minutos e apaga o mais antigo', () => {
@@ -111,13 +150,13 @@ test('salva o trecho em gravação e separa o que veio depois de uma queda', () 
   recorder.begin()(Buffer.concat([header(), ...footage(0, 8)]))
   recorder.end()
   recorder.begin()(Buffer.concat([header(), ...footage(0, 3)]))
-  assert.deepEqual(recorder.takes().map((take) => take.fragments.length), [16, 6])
+  assert.deepEqual(recorder.takes().map(countOf), [16, 6])
 })
 
 test('salto no relógio da câmera começa outro vídeo', () => {
   const { recorder } = setup()
   recorder.begin()(Buffer.concat([header(), ...footage(0, 4), ...footage(60, 62)]))
-  assert.deepEqual(recorder.takes().map((take) => take.fragments.length), [8, 4])
+  assert.deepEqual(recorder.takes().map(countOf), [8, 4])
 })
 
 test('reabre o vídeo quando ele cai e para quando mandam', async () => {
